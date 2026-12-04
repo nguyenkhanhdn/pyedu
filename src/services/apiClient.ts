@@ -1251,10 +1251,14 @@ export const ApiService = {
       try {
         const suProblems = await SupabaseService.getAlgorithmProblems();
         if (suProblems && suProblems.length > 0) {
-          return suProblems.map(problem => ({
-            ...problem,
-            sampleSolution: problem.sampleSolution || ALGORITHM_PROBLEMS.find(p => p.id === problem.id)?.sampleSolution,
-          }));
+          return suProblems.map(problem => {
+            const fallback = ALGORITHM_PROBLEMS.find(p => p.id === problem.id);
+            return {
+              ...problem,
+              sampleSolution: problem.sampleSolution || fallback?.sampleSolution,
+              solutionExplanation: problem.solutionExplanation || fallback?.solutionExplanation,
+            };
+          });
         }
       } catch {}
     }

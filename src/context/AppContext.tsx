@@ -1,6 +1,7 @@
 import { ClassroomConnection } from "../services/classroomRealtime";
 import { createRefreshQueue } from "../utils/refreshQueue";
 import React, { createContext, useContext, useState, useEffect, useRef } from "react";
+import { canViewAlgorithmSolution } from "../utils/algorithmAccess";
 import type { DailySampleUsage, SampleSolutionTarget } from "../utils/sampleSolution";
 import {
   User,
@@ -684,6 +685,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       reward = lesson.xpReward;
       solution = practice.sampleSolution;
     } else {
+      if (!canViewAlgorithmSolution(currentUser)) {
+        throw new Error("Mục lời giải trong phần Giải đề chỉ dành cho giáo viên. Học sinh chỉ có thể xem phần Gợi ý giải.");
+      }
       const problem = algorithmProblems.find(p => p.id === target.problemId);
       if (!problem) throw new Error("Không tìm thấy đề bài.");
       reward = problem.points;

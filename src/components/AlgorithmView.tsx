@@ -4,8 +4,9 @@ import { useApp } from "../context/AppContext";
 import { AlgorithmProblem, AlgorithmLevel, AlgorithmSubmission } from "../types";
 import { PythonRunner } from "../utils/pythonRunner";
 import { RichInline, RichText } from "./RichText";
-import { SampleSolutionPanel } from "./SampleSolutionPanel";
+import { CodeBlock } from "./CodeBlock";
 import { CodeEditor } from "./CodeEditor";
+import { canViewAlgorithmSolution } from "../utils/algorithmAccess";
 import { AlgoTree, AlgoNodeStat } from "./AlgoTree";
 import { ALGO_TREE, AlgoNode, classifyProblem, flattenLeaves, nodePath } from "../data/problems/algoTree";
 import {
@@ -111,6 +112,13 @@ export const AlgorithmView: React.FC<AlgorithmViewProps> = ({ onOpenAiWithContex
   const [workspaceTab, setWorkspaceTab] = useState<'statement' | 'tests' | 'hints' | 'solution'>('statement');
   const [copiedCode, setCopiedCode] = useState(false);
   const [viewingSolutionCode, setViewingSolutionCode] = useState<AlgorithmSubmission | null>(null);
+  const canViewSolution = canViewAlgorithmSolution(currentUser);
+
+  useEffect(() => {
+    if (!canViewSolution && workspaceTab === 'solution') {
+      setWorkspaceTab('statement');
+    }
+  }, [canViewSolution, workspaceTab]);
 
   // Sync userCode and input when selected problem changes
   useEffect(() => {
@@ -137,6 +145,9 @@ export const AlgorithmView: React.FC<AlgorithmViewProps> = ({ onOpenAiWithContex
   // Handle problem selection from bank
   const handleSelectProblem = (problem: AlgorithmProblem) => {
     setSelectedProblem(problem);
+    if (!canViewSolution && workspaceTab === 'solution') {
+      setWorkspaceTab('statement');
+    }
     setActiveSubTab('workspace');
   };
 
@@ -718,15 +729,17 @@ export const AlgorithmView: React.FC<AlgorithmViewProps> = ({ onOpenAiWithContex
                     >
                       Gợi ý giải
                     </button>
-                    <button
-                      onClick={() => setWorkspaceTab('solution')}
-                      className={`px-3 py-1 rounded-md transition-all cursor-pointer flex items-center gap-1 ${
-                        workspaceTab === 'solution' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      <BookOpen className="h-3 w-3 text-amber-600" />
-                      Bài mẫu
-                    </button>
+                    {canViewSolution && (
+                      <button
+                        onClick={() => setWorkspaceTab('solution')}
+                        className={`px-3 py-1 rounded-md transition-all cursor-pointer flex items-center gap-1 ${
+                          workspaceTab === 'solution' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        <BookOpen className="h-3 w-3 text-emerald-600" />
+                        Lời giải
+                      </button>
+                    )}
                   </div>
 
                   {/* Sổ tay & Ask AI button */}
@@ -914,7 +927,15 @@ export const AlgorithmView: React.FC<AlgorithmViewProps> = ({ onOpenAiWithContex
                   {workspaceTab === 'hints' && (
                     <div className="space-y-4 text-xs">
                       <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-600">
-                        Tự suy nghĩ trước, rồi mở <strong>từng gợi ý một</strong>. Gợi ý cuối cùng nằm ở tab <strong>Bài mẫu</strong>.
+                        {canViewSolution ? (
+                          <>
+                            Tự suy nghĩ trước, rồi mở <strong>từng gợi ý một</strong>. Giáo viên có thể xem chi tiết lời giải ở tab <strong>Lời giải</strong>.
+                          </>
+                        ) : (
+                          <>
+                            Tự suy nghĩ trước, rồi mở <strong>từng gợi ý một</strong> để tìm hướng giải bài toán.
+                          </>
+                        )}
                       </div>
                       {(selectedProblem.hints || []).slice(0, revealedHints).map((hint, idx) => (
                         <div key={idx} className="p-4 bg-amber-50 border border-amber-200 rounded-2xl space-y-2">
@@ -933,14 +954,23 @@ export const AlgorithmView: React.FC<AlgorithmViewProps> = ({ onOpenAiWithContex
                           <Lightbulb className="h-4 w-4" />
                           <span>{revealedHints === 0 ? 'Xem gợi ý đầu tiên' : 'Xem gợi ý tiếp theo'} ({revealedHints}/{(selectedProblem.hints || []).length})</span>
                         </button>
-                      ) : (
+                      ) : canViewSolution ? (
                         <button
                           onClick={() => setWorkspaceTab('solution')}
                           className="w-full py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                         >
                           <CheckCheck className="h-4 w-4" />
-                          <span>Đã hết gợi ý — sang tab Bài mẫu</span>
+                          <span>{(selectedProblem.hints || []).length === 0 ? 'Chưa có gợi ý — sang tab Lời giải' : 'Đã hết gợi ý — sang tab Lời giải'}</span>
                         </button>
+                      ) : (
+                        <div className="w-full py-2.5 px-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold flex items-center justify-center gap-1.5 text-center">
+                          <CheckCheck className="h-4 w-4 shrink-0" />
+                          <span>
+                            {(selectedProblem.hints || []).length === 0
+                              ? 'Bài toán này hiện chưa có gợi ý từng bước — hãy đọc kỹ đề bài và thử viết code ở khung bên phải!'
+                              : 'Đã mở hết tất cả gợi ý — hãy tự viết mã nguồn và chạy thử ở khung soạn thảo bên phải!'}
+                          </span>
+                        </div>
                       )}
 
                       <div className="p-4 bg-violet-50 border border-violet-200 rounded-2xl space-y-2">
@@ -956,16 +986,55 @@ export const AlgorithmView: React.FC<AlgorithmViewProps> = ({ onOpenAiWithContex
                     </div>
                   )}
 
-                  {workspaceTab === 'solution' && (
-                    <SampleSolutionPanel
-                      key={`${currentUser?.id}:${selectedProblem.id}`}
-                      target={{ kind: "algorithm", problemId: selectedProblem.id }}
-                      reward={selectedProblem.points}
-                      code={selectedProblem.sampleSolution}
-                      explanation={selectedProblem.solutionExplanation}
-                      disabled={isRunningSample || isSubmitting}
-                      onLoadCode={setUserCode}
-                    />
+                  {canViewSolution && workspaceTab === 'solution' && (
+                    <div className="space-y-4 text-xs">
+                      <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-950 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 font-bold text-sm">
+                          <BookOpen className="h-4 w-4 text-emerald-700 shrink-0" />
+                          <span>Lời giải tham khảo (Dành cho Giáo viên)</span>
+                        </div>
+                        <span className="px-2.5 py-0.5 rounded-full bg-white border border-emerald-200 text-emerald-800 text-[11px] font-semibold w-fit">
+                          Ẩn với học sinh
+                        </span>
+                      </div>
+
+                      {!selectedProblem.solutionExplanation?.trim() && !selectedProblem.sampleSolution?.trim() ? (
+                        <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-slate-600">
+                          Bài toán này hiện chưa có lời giải tham khảo.
+                        </div>
+                      ) : (
+                        <>
+                          {selectedProblem.solutionExplanation?.trim() && (
+                            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+                              <h4 className="font-bold text-slate-900 text-xs uppercase tracking-wider">
+                                Phân tích &amp; Hướng dẫn giải
+                              </h4>
+                              <RichText className="text-slate-700 leading-relaxed" text={selectedProblem.solutionExplanation} />
+                            </div>
+                          )}
+
+                          {selectedProblem.sampleSolution?.trim() && (
+                            <div className="space-y-2.5">
+                              <div className="flex items-center justify-between gap-2 flex-wrap">
+                                <h4 className="font-bold text-slate-900 text-xs uppercase tracking-wider">
+                                  Mã nguồn Python tham khảo
+                                </h4>
+                                <button
+                                  type="button"
+                                  disabled={isRunningSample || isSubmitting}
+                                  onClick={() => setUserCode(selectedProblem.sampleSolution || "")}
+                                  className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold transition-colors cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+                                >
+                                  <Play className="h-3.5 w-3.5" />
+                                  <span>Nạp lời giải vào trình soạn thảo</span>
+                                </button>
+                              </div>
+                              <CodeBlock code={selectedProblem.sampleSolution} title="loi_giai.py" />
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
                   )}
                 </div>
               </div>

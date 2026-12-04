@@ -445,16 +445,38 @@ export class SupabaseService {
     if (!supabase) return false;
 
     try {
-      await supabase.from("user_progress").delete().eq("user_id", userId);
-      await supabase.from("user_codes").delete().eq("user_id", userId);
-      await supabase.from("submissions").delete().eq("user_id", userId);
-      await supabase.from("algorithm_submissions").delete().eq("user_id", userId);
-      await supabase.from("users").update({
-        total_xp: 0,
-        weekly_xp: 0,
-        streak_days: 1,
-      }).eq("id", userId);
-      return true;
+      let failed = false;
+      const track = (res: { error: any } | null) => {
+        if (res?.error) {
+          console.warn("Supabase resetUserProgress error:", res.error);
+          failed = true;
+        }
+      };
+
+      track(await supabase.from("user_progress").delete().eq("user_id", userId));
+      track(await supabase.from("user_codes").delete().eq("user_id", userId));
+      track(await supabase.from("submissions").delete().eq("user_id", userId));
+      track(await supabase.from("algorithm_submissions").delete().eq("user_id", userId));
+      track(await supabase.from("user_badges").delete().eq("user_id", userId));
+      track(await supabase.from("app_settings").delete().eq("key", this.sampleViewsSettingKey(userId)));
+
+      const { data: updatedUser, error: userErr } = await supabase
+        .from("users")
+        .update({
+          total_xp: 0,
+          weekly_xp: 0,
+          streak_days: 1,
+        })
+        .eq("id", userId)
+        .select("id")
+        .maybeSingle();
+
+      if (userErr || !updatedUser) {
+        console.warn("Supabase resetUserProgress users.update error:", userErr);
+        failed = true;
+      }
+
+      return !failed;
     } catch (e) {
       console.error("Supabase resetUserProgress error:", e);
       return false;
@@ -493,7 +515,16 @@ export class SupabaseService {
       if (scope.problemIds.length > 0) {
         track(await supabase.from("algorithm_submissions").delete().eq("user_id", userId).in("problem_id", scope.problemIds));
       }
-      track(await supabase.from("users").update({ total_xp: patch.totalXp, weekly_xp: patch.weeklyXp }).eq("id", userId));
+      const { data: updatedUser, error: userErr } = await supabase
+        .from("users")
+        .update({ total_xp: patch.totalXp, weekly_xp: patch.weeklyXp })
+        .eq("id", userId)
+        .select("id")
+        .maybeSingle();
+      if (userErr || !updatedUser) {
+        console.warn("Supabase resetProgress users.update error:", userErr);
+        failed = true;
+      }
       return !failed;
     } catch (e) {
       console.error("Supabase resetProgress error:", e);
@@ -527,8 +558,13 @@ export class SupabaseService {
       if (updates.reminderEnabled !== undefined) dbUpdates.reminder_enabled = updates.reminderEnabled;
 
       if (Object.keys(dbUpdates).length > 0) {
-        const { error } = await supabase.from("users").update(dbUpdates).eq("id", userId);
-        if (error) {
+        const { data, error } = await supabase
+          .from("users")
+          .update(dbUpdates)
+          .eq("id", userId)
+          .select("id")
+          .maybeSingle();
+        if (error || !data) {
           console.warn("Supabase updateUserProfile error:", error);
           return null;
         }
@@ -696,12 +732,24 @@ export class SupabaseService {
   public static async recordSubmission(
     userId: string,
     submission: SubmissionResult,
-    completesLesson = submission.passed
+    completesLesson = submission.passed,
+    xpReward = 0
   ): Promise<boolean> {
     const supabase = getSupabase();
     if (!supabase) return false;
 
     try {
+      let wasAlreadyCompleted = false;
+      if (completesLesson && xpReward > 0) {
+        const { data: existingProg } = await supabase
+          .from("user_progress")
+          .select("completed")
+          .eq("user_id", userId)
+          .eq("lesson_id", submission.lessonId)
+          .maybeSingle();
+        wasAlreadyCompleted = Boolean(existingProg?.completed);
+      }
+
       const subId = submission.id || `sub-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`;
       const { error } = await supabase.from("submissions").upsert({
         id: subId,
@@ -728,6 +776,25 @@ export class SupabaseService {
           completed_at: new Date().toISOString(),
         }, { onConflict: "user_id,lesson_id" });
         if (progressError) return false;
+
+        if (!wasAlreadyCompleted && xpReward > 0) {
+          const { data: userRow } = await supabase
+            .from("users")
+            .select("total_xp, weekly_xp")
+            .eq("id", userId)
+            .maybeSingle();
+          if (userRow) {
+            const currentTotal = Number(userRow.total_xp || 0);
+            const currentWeekly = Number(userRow.weekly_xp || 0);
+            await supabase
+              .from("users")
+              .update({
+                total_xp: currentTotal + xpReward,
+                weekly_xp: currentWeekly + xpReward,
+              })
+              .eq("id", userId);
+          }
+        }
       }
 
       return true;

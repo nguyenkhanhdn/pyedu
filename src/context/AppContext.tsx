@@ -171,6 +171,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const saved = localStorage.getItem("pyedu_current_user");
     return saved ? JSON.parse(saved) : null;
   });
+  const currentUserRef = useRef<User | null>(currentUser);
+  currentUserRef.current = currentUser;
 
   const [allUsers, setAllUsers] = useState<User[]>([]);
   const [teacherMode, setTeacherMode] = useState<boolean>(false);
@@ -241,8 +243,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // 4. Algorithm Problems & Submissions State
   const [algorithmProblems, setAlgorithmProblems] = useState<AlgorithmProblem[]>(ALGORITHM_PROBLEMS);
   const [algorithmSubmissions, setAlgorithmSubmissions] = useState<AlgorithmSubmission[]>(() => {
-    const saved = localStorage.getItem("pyedu_algo_submissions");
-    return saved ? JSON.parse(saved) : [];
+    try {
+      const uid = currentUser?.id;
+      const saved = (uid && localStorage.getItem(`pyedu_algo_submissions_${uid}`)) || localStorage.getItem("pyedu_algo_submissions");
+      const parsed: AlgorithmSubmission[] = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed)
+        ? parsed.filter(s => !uid || !s.userId || s.userId === uid)
+        : [];
+    } catch {
+      return [];
+    }
   });
 
   // Unique solved algorithm problems
@@ -323,7 +333,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (Array.isArray(algoSubs)) {
         setAlgorithmSubmissions(algoSubs);
         try {
-          localStorage.setItem("pyedu_algo_submissions", JSON.stringify(algoSubs));
+          localStorage.setItem(`pyedu_algo_submissions_${user.id}`, JSON.stringify(algoSubs));
+          localStorage.removeItem("pyedu_algo_submissions");
         } catch {}
       }
       // Load today's sample solution view count
@@ -449,7 +460,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   });
 
   const isLessonCompleted = (lessonId: string): boolean => {
-    if (currentUser?.completedLessons?.includes(lessonId)) return true;
+    if (currentUser) {
+      if (currentUser.completedLessons?.includes(lessonId)) return true;
+      if (lessonSubmissions[lessonId]?.some(s => s.passed && s.lessonId === lessonId)) return true;
+      return false;
+    }
     if (guestCompletedLessons.includes(lessonId)) return true;
     if (lessonSubmissions[lessonId]?.some(s => s.passed && s.lessonId === lessonId)) return true;
     return false;
@@ -517,17 +532,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const xpEarned = lessonObj?.xpReward || 50;
 
     if (completes) {
-      // Đánh dấu hoàn thành cho guest
-      setGuestCompletedLessons(prev => {
-        if (!prev.includes(lessonId)) {
-          const next = [...prev, lessonId];
-          try {
-            localStorage.setItem("pyedu_guest_completed_lessons", JSON.stringify(next));
-          } catch {}
-          return next;
-        }
-        return prev;
-      });
+      // Đánh dấu hoàn thành cho guest (chỉ khi chưa đăng nhập, tránh dính lại sau khi giáo viên reset tài khoản)
+      if (!currentUser) {
+        setGuestCompletedLessons(prev => {
+          if (!prev.includes(lessonId)) {
+            const next = [...prev, lessonId];
+            try {
+              localStorage.setItem("pyedu_guest_completed_lessons", JSON.stringify(next));
+            } catch {}
+            return next;
+          }
+          return prev;
+        });
+      }
 
       // Cập nhật ngay lập tức vào state currentUser
       if (currentUser && !currentUser.completedLessons.includes(lessonId)) {
@@ -625,7 +642,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const updatedSubmissions = [newSub, ...algorithmSubmissions];
     setAlgorithmSubmissions(updatedSubmissions);
     try {
-      localStorage.setItem("pyedu_algo_submissions", JSON.stringify(updatedSubmissions));
+      const storageKey = currentUser?.id ? `pyedu_algo_submissions_${currentUser.id}` : "pyedu_algo_submissions";
+      localStorage.setItem(storageKey, JSON.stringify(updatedSubmissions));
     } catch (e) {
       console.warn("Could not save to localStorage:", e);
     }
@@ -846,9 +864,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       const updated = await ApiService.adminUpdateUser(userId, updates);
       if (updated) {
-        setAllUsers(prev => prev.map(u => u.id === userId ? { ...u, ...updates } : u));
+        setAllUsers(prev => prev.map(u => u.id === userId ? { ...u, ...updated } : u));
         if (currentUser && currentUser.id === userId) {
-          setCurrentUser({ ...currentUser, ...updates });
+          const merged = { ...currentUser, ...updated };
+          setCurrentUser(merged);
+          try {
+            localStorage.setItem("pyedu_current_user", JSON.stringify(merged));
+          } catch {}
         }
         return true;
       }
@@ -920,9 +942,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setAllUsers(prev => prev.map(u => u.id === userId ? updated : u));
         if (currentUser && currentUser.id === userId) {
           setCurrentUser(updated);
+          try {
+            localStorage.setItem("pyedu_current_user", JSON.stringify(updated));
+          } catch {}
           setUserCodes({});
           setLessonSubmissions({});
+          setAlgorithmSubmissions([]);
+          setPassedPractices([]);
+          setSampleSolutionDailyUsage(null);
         }
+        await refreshUsers();
         return true;
       }
       return false;
@@ -963,7 +992,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         const lessonSet = new Set(scope.lessonIds);
         const updated: User = res.user || (scope.mode === "all"
-          ? { ...target, completedLessons: [], totalXp: 0, weeklyXp: 0, streakDays: 1 }
+          ? { ...target, completedLessons: [], badges: [], totalXp: 0, weeklyXp: 0, streakDays: 1 }
           : { ...target, completedLessons: (target.completedLessons || []).filter(id => !lessonSet.has(id)), totalXp, weeklyXp });
         setAllUsers(prev => prev.map(u => (u.id === uid ? updated : u)));
         if (currentUser && currentUser.id === uid) {
@@ -971,6 +1000,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           try {
             localStorage.setItem("pyedu_current_user", JSON.stringify(updated));
           } catch {}
+          if (scope.mode === "all") {
+            setUserCodes({});
+            setLessonSubmissions({});
+            setAlgorithmSubmissions([]);
+            setPassedPractices([]);
+            setSampleSolutionDailyUsage(null);
+          }
           await loadUserData(updated);
         }
         if (scope.notify) {
@@ -988,6 +1024,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         console.error("Reset student progress error:", e);
         result.failed++;
       }
+    }
+    if (result.done > 0) {
+      await refreshUsers();
     }
     return result;
   };
@@ -1135,8 +1174,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const logout = () => {
     setCurrentUser(null);
     localStorage.removeItem("pyedu_current_user");
+    localStorage.removeItem("pyedu_algo_submissions");
     setUserCodes({});
     setLessonSubmissions({});
+    setAlgorithmSubmissions([]);
+    setPassedPractices([]);
     setPersonalNotes([]);
     setNotifications([]);
     setSampleSolutionDailyUsage(null);
@@ -1145,7 +1187,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSelectedChatRoomId(CLASS_ALL_ROOM_ID);
   };
 
-  // Kiểm tra lại phiên đăng nhập đã lưu: tài khoản bị khóa / chuyển về chờ duyệt / bị xóa sẽ bị đăng xuất
+  // Kiểm tra lại phiên đăng nhập đã lưu: tài khoản bị khóa / chuyển về chờ duyệt / bị reset sẽ được đồng bộ
   const currentUserId = currentUser?.id;
   useEffect(() => {
     if (!currentUserId) return;
@@ -1154,6 +1196,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       try {
         const users = await ApiService.fetchUsers();
         if (cancelled || !users) return;
+        setAllUsers(users);
         const fresh = users.find(u => u.id === currentUserId);
         if (!fresh) return;
         if (fresh.status === 'blocked') {
@@ -1163,15 +1206,63 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           logout();
           setAuthErrorMessage(`Tài khoản @${fresh.username} đang CHỜ DUYỆT từ Quản trị viên.`);
         } else {
-          setCurrentUser(prev => {
-            if (!prev || prev.id !== fresh.id) return prev;
-            if (prev.role !== fresh.role || prev.totalXp !== fresh.totalXp || prev.weeklyXp !== fresh.weeklyXp) {
-              return { ...prev, role: fresh.role, totalXp: fresh.totalXp, weeklyXp: fresh.weeklyXp };
-            }
-            return prev;
-          });
-          const usage = await ApiService.getSampleSolutionDailyUsage(currentUserId);
-          if (!cancelled) setSampleSolutionDailyUsage(usage);
+          const prev = currentUserRef.current;
+          const prevLessons = prev?.completedLessons || [];
+          const freshLessons = fresh.completedLessons || [];
+          const prevBadges = prev?.badges || [];
+          const freshBadges = fresh.badges || [];
+          const lessonsChanged =
+            prevLessons.length !== freshLessons.length ||
+            prevLessons.some(id => !freshLessons.includes(id)) ||
+            freshLessons.some(id => !prevLessons.includes(id));
+          const badgesChanged =
+            prevBadges.length !== freshBadges.length ||
+            prevBadges.some(id => !freshBadges.includes(id)) ||
+            freshBadges.some(id => !prevBadges.includes(id));
+          const needsReloadData = Boolean(
+            prev &&
+              prev.id === fresh.id &&
+              (freshLessons.length < prevLessons.length ||
+                prevLessons.some(id => !freshLessons.includes(id)) ||
+                fresh.totalXp < prev.totalXp ||
+                fresh.weeklyXp < prev.weeklyXp)
+          );
+          if (
+            prev &&
+            prev.id === fresh.id &&
+            (prev.role !== fresh.role ||
+              prev.fullName !== fresh.fullName ||
+              prev.grade !== fresh.grade ||
+              prev.school !== fresh.school ||
+              prev.totalXp !== fresh.totalXp ||
+              prev.weeklyXp !== fresh.weeklyXp ||
+              prev.streakDays !== fresh.streakDays ||
+              lessonsChanged ||
+              badgesChanged)
+          ) {
+            setCurrentUser(cur =>
+              cur && cur.id === fresh.id
+                ? {
+                    ...cur,
+                    role: fresh.role,
+                    fullName: fresh.fullName,
+                    grade: fresh.grade,
+                    school: fresh.school,
+                    totalXp: fresh.totalXp,
+                    weeklyXp: fresh.weeklyXp,
+                    streakDays: fresh.streakDays,
+                    completedLessons: freshLessons,
+                    badges: freshBadges,
+                  }
+                : cur
+            );
+          }
+          if (needsReloadData && !cancelled) {
+            await loadUserData(fresh);
+          } else {
+            const usage = await ApiService.getSampleSolutionDailyUsage(currentUserId);
+            if (!cancelled) setSampleSolutionDailyUsage(usage);
+          }
         }
       } catch {}
     };
@@ -1527,8 +1618,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return currentUserAlgoEntry;
     }
 
-    const estimatedScore = Math.round(u.totalXp * 0.8) || 50;
-    const estimatedSolved = Math.max(1, Math.round(u.completedLessons.length * 1.5) || 2);
+    const safeTotalXp = Math.max(0, u.totalXp || 0);
+    const completedCount = (u.completedLessons || []).length;
+    const estimatedScore = safeTotalXp > 0 ? Math.round(safeTotalXp * 0.8) : 0;
+    const estimatedSolved = safeTotalXp > 0 && completedCount > 0 ? Math.max(1, Math.round(completedCount * 1.5)) : 0;
     const primarySolved = Math.min(estimatedSolved, Math.ceil(estimatedSolved * 0.6));
     const secondarySolved = Math.max(0, estimatedSolved - primarySolved);
 
@@ -1544,7 +1637,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       solvedCount: estimatedSolved,
       primarySolved,
       secondarySolved,
-      accuracy: 85 + (u.totalXp % 15),
+      accuracy: safeTotalXp > 0 ? 85 + (safeTotalXp % 15) : 0,
       isCurrentUser: u.id === currentUser?.id
     };
   });

@@ -117,6 +117,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenSupabaseSy
     status: "active" as UserStatus,
     banReason: "",
     totalXp: 0,
+    weeklyXp: 0,
     streakDays: 1
   });
 
@@ -232,6 +233,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenSupabaseSy
       status: "active",
       banReason: "",
       totalXp: 0,
+      weeklyXp: 0,
       streakDays: 1
     });
     setIsAddUserOpen(true);
@@ -278,6 +280,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenSupabaseSy
       status: user.status || "active",
       banReason: user.banReason || "",
       totalXp: user.totalXp,
+      weeklyXp: user.weeklyXp,
       streakDays: user.streakDays
     });
   };
@@ -287,6 +290,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenSupabaseSy
     if (!editingUser) return;
 
     setIsProcessing(true);
+    const nextTotalXp = Number(formData.totalXp);
+    const rawWeeklyXp = Number(formData.weeklyXp);
+    const nextWeeklyXp =
+      nextTotalXp === 0 && (rawWeeklyXp === editingUser.weeklyXp || rawWeeklyXp < 0)
+        ? 0
+        : rawWeeklyXp;
     const updates: Partial<User> & { password?: string } = {
       fullName: formData.fullName.trim(),
       email: formData.email.trim(),
@@ -295,7 +304,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenSupabaseSy
       role: formData.role,
       status: formData.status,
       banReason: formData.status === "blocked" ? (formData.banReason || "Vi phạm quy chế hệ thống") : undefined,
-      totalXp: Number(formData.totalXp),
+      totalXp: Number.isFinite(nextTotalXp) ? nextTotalXp : 0,
+      weeklyXp: Number.isFinite(nextWeeklyXp) ? nextWeeklyXp : 0,
       streakDays: Number(formData.streakDays)
     };
     if (formData.password) {
@@ -1627,13 +1637,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenSupabaseSy
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Tổng điểm XP
+                    Đổi mật khẩu mới
                   </label>
                   <input
-                    type="number"
-                    value={formData.totalXp}
-                    onChange={(e) => setFormData({ ...formData, totalXp: Number(e.target.value) })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:outline-none focus:border-indigo-600 focus:bg-white font-bold"
+                    type="text"
+                    placeholder="Nhập nếu muốn đổi..."
+                    value={formData.password}
+                    onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:outline-none focus:border-indigo-600 focus:bg-white"
                   />
                 </div>
               </div>
@@ -1678,27 +1689,42 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenSupabaseSy
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Tổng điểm XP
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Tổng điểm XP
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setFormData({ ...formData, totalXp: 0, weeklyXp: 0 })}
+                      className="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer"
+                    >
+                      Đưa XP về 0
+                    </button>
+                  </div>
                   <input
                     type="number"
                     value={formData.totalXp}
-                    onChange={(e) => setFormData({ ...formData, totalXp: Number(e.target.value) })}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setFormData({
+                        ...formData,
+                        totalXp: val,
+                        weeklyXp: val === 0 ? 0 : formData.weeklyXp,
+                      });
+                    }}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:outline-none focus:border-indigo-600 focus:bg-white font-bold"
                   />
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Đổi mật khẩu mới
+                    Điểm tuần XP
                   </label>
                   <input
-                    type="text"
-                    placeholder="Nhập nếu muốn đổi..."
-                    value={formData.password}
-                    onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:outline-none focus:border-indigo-600 focus:bg-white"
+                    type="number"
+                    value={formData.weeklyXp}
+                    onChange={(e) => setFormData({ ...formData, weeklyXp: Number(e.target.value) })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:outline-none focus:border-indigo-600 focus:bg-white font-bold"
                   />
                 </div>
               </div>

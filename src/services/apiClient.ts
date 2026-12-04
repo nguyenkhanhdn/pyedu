@@ -396,29 +396,28 @@ export class LocalDataManager {
 
   public static resetUserProgress(id: string): User | null {
     const user = this.getUserById(id);
+    try {
+      localStorage.removeItem(`${this.STORAGE_KEY_CODES}_${id}`);
+      localStorage.removeItem(`${this.STORAGE_KEY_SUBS}_${id}`);
+      localStorage.removeItem(`pyedu_passed_practices_${id}`);
+      localStorage.removeItem(`${this.STORAGE_KEY_ALGO_SUBS}_${id}`);
+      localStorage.removeItem(`${this.STORAGE_KEY_SAMPLE_VIEWS}_${id}`);
+    } catch {}
     if (!user) return null;
     const updated = this.updateUser(id, {
       completedLessons: [],
       totalXp: user.role === 'admin' ? 9999 : 0,
       weeklyXp: 0,
       streakDays: 1,
-      badges: ["first_step"]
+      badges: user.role === 'admin' ? ["first_step"] : []
     });
-    try {
-      localStorage.removeItem(`${this.STORAGE_KEY_CODES}_${id}`);
-      localStorage.removeItem(`${this.STORAGE_KEY_SUBS}_${id}`);
-    } catch {}
     return updated;
   }
 
   /** Đặt lại tiến độ theo phạm vi (toàn bộ hoặc một số bài); `patch` là điểm XP mới. */
   public static resetProgress(userId: string, scope: ResetScope, patch: { totalXp: number; weeklyXp: number }): User | null {
     if (scope.mode === "all") {
-      const u = this.resetUserProgress(userId);
-      try {
-        localStorage.removeItem(`pyedu_passed_practices_${userId}`);
-      } catch {}
-      return u;
+      return this.resetUserProgress(userId);
     }
     const user = this.getUserById(userId);
     if (!user) return null;
@@ -557,29 +556,43 @@ export class LocalDataManager {
 
   public static getAlgorithmSubmissions(userId: string): AlgorithmSubmission[] {
     try {
+      const scopedRaw = localStorage.getItem(`${this.STORAGE_KEY_ALGO_SUBS}_${userId}`);
+      if (scopedRaw) {
+        const parsed: AlgorithmSubmission[] = JSON.parse(scopedRaw);
+        return Array.isArray(parsed) ? parsed : [];
+      }
       const raw = localStorage.getItem(this.STORAGE_KEY_ALGO_SUBS);
       if (!raw) return [];
       const all: AlgorithmSubmission[] = JSON.parse(raw);
-      return all;
+      return Array.isArray(all) ? all.filter(s => !s.userId || s.userId === userId) : [];
     } catch {
       return [];
     }
   }
 
-  /** Chỉ dùng khi chạy không có Supabase: bộ nhớ trình duyệt lưu chung bài nộp thuật toán. */
-  public static removeAlgorithmSubmissions(problemIds: string[]) {
+  /** Chỉ dùng khi chạy không có Supabase: bộ nhớ trình duyệt lưu bài nộp thuật toán. */
+  public static removeAlgorithmSubmissions(problemIds: string[], userId?: string) {
     try {
-      const raw = localStorage.getItem(this.STORAGE_KEY_ALGO_SUBS);
-      if (!raw) return;
       const set = new Set(problemIds);
-      const all: AlgorithmSubmission[] = JSON.parse(raw);
-      localStorage.setItem(this.STORAGE_KEY_ALGO_SUBS, JSON.stringify(all.filter(s => !set.has(s.problemId))));
+      const keys = userId
+        ? [`${this.STORAGE_KEY_ALGO_SUBS}_${userId}`, this.STORAGE_KEY_ALGO_SUBS]
+        : [this.STORAGE_KEY_ALGO_SUBS];
+      for (const key of keys) {
+        const raw = localStorage.getItem(key);
+        if (!raw) continue;
+        const all: AlgorithmSubmission[] = JSON.parse(raw);
+        localStorage.setItem(
+          key,
+          JSON.stringify(all.filter(s => (userId && s.userId && s.userId !== userId) || !set.has(s.problemId)))
+        );
+      }
     } catch {}
   }
 
   public static saveAlgorithmSubmission(sub: AlgorithmSubmission) {
     try {
-      const raw = localStorage.getItem(this.STORAGE_KEY_ALGO_SUBS);
+      const key = sub.userId ? `${this.STORAGE_KEY_ALGO_SUBS}_${sub.userId}` : this.STORAGE_KEY_ALGO_SUBS;
+      const raw = localStorage.getItem(key);
       const all: AlgorithmSubmission[] = raw ? JSON.parse(raw) : [];
       const idx = all.findIndex(s => s.id === sub.id || (s.problemId === sub.problemId && s.score <= sub.score));
       if (idx >= 0) {
@@ -587,7 +600,7 @@ export class LocalDataManager {
       } else {
         all.unshift(sub);
       }
-      localStorage.setItem(this.STORAGE_KEY_ALGO_SUBS, JSON.stringify(all));
+      localStorage.setItem(key, JSON.stringify(all));
     } catch {}
   }
 
@@ -1067,15 +1080,29 @@ export const ApiService = {
   },
 
   async adminResetUserProgress(userId: string): Promise<User | null> {
-    if (SupabaseService.isAvailable()) {
-      await SupabaseService.resetUserProgress(userId);
+    const remote = SupabaseService.isAvailable();
+    if (remote) {
+      const ok = await SupabaseService.resetUserProgress(userId);
+      if (!ok) return null;
     }
-    return LocalDataManager.resetUserProgress(userId);
+    const localUpdated = LocalDataManager.resetUserProgress(userId);
+    if (remote) {
+      const fresh = await SupabaseService.getUserById(userId);
+      if (fresh) {
+        const users = LocalDataManager.getUsers();
+        const idx = users.findIndex(u => u.id === fresh.id);
+        if (idx >= 0) users[idx] = fresh;
+        else users.push(fresh);
+        LocalDataManager.saveUsers(users);
+        return fresh;
+      }
+    }
+    return localUpdated;
   },
 
   /**
    * Đặt lại tiến độ của một học sinh theo phạm vi. Trả về ok = false nếu máy chủ không xử lý được.
-   * `user` là bản ghi đã cập nhật (có thể null khi tài khoản chỉ tồn tại trên Supabase).
+   * `user` là bản ghi đã cập nhật (đồng bộ từ Supabase khi khả dụng).
    */
   async adminResetProgress(userId: string, scope: ResetScope, patch: { totalXp: number; weeklyXp: number }): Promise<{ ok: boolean; user: User | null }> {
     const remote = SupabaseService.isAvailable();
@@ -1083,11 +1110,23 @@ export const ApiService = {
       const ok = await SupabaseService.resetProgress(userId, scope, patch);
       if (!ok) return { ok: false, user: null };
     } else if (scope.mode === "topics" && scope.problemIds.length > 0) {
-      LocalDataManager.removeAlgorithmSubmissions(scope.problemIds);
+      LocalDataManager.removeAlgorithmSubmissions(scope.problemIds, userId);
     } else if (scope.mode === "all") {
-      LocalDataManager.removeAlgorithmSubmissions(ALGORITHM_PROBLEMS.map(p => p.id));
+      LocalDataManager.removeAlgorithmSubmissions(ALGORITHM_PROBLEMS.map(p => p.id), userId);
     }
-    return { ok: true, user: LocalDataManager.resetProgress(userId, scope, patch) };
+    let updated = LocalDataManager.resetProgress(userId, scope, patch);
+    if (remote) {
+      const fresh = await SupabaseService.getUserById(userId);
+      if (fresh) {
+        const users = LocalDataManager.getUsers();
+        const idx = users.findIndex(u => u.id === fresh.id);
+        if (idx >= 0) users[idx] = fresh;
+        else users.push(fresh);
+        LocalDataManager.saveUsers(users);
+        updated = fresh;
+      }
+    }
+    return { ok: true, user: updated };
   },
 
   /** Cài đặt dùng chung cho cả lớp (lưu trên Supabase); null nếu chưa có / không đọc được. */
@@ -1135,7 +1174,14 @@ export const ApiService = {
 
   async adminUpdateUser(userId: string, updates: Partial<User> & { password?: string }): Promise<User | null> {
     if (SupabaseService.isAvailable()) {
-      await SupabaseService.updateUserProfile(userId, updates);
+      const saved = await SupabaseService.updateUserProfile(userId, updates);
+      if (!saved) return null;
+      const users = LocalDataManager.getUsers();
+      const idx = users.findIndex(u => u.id === saved.id);
+      if (idx >= 0) users[idx] = saved;
+      else users.push(saved);
+      LocalDataManager.saveUsers(users);
+      return saved;
     }
     return LocalDataManager.updateUser(userId, updates);
   },
@@ -1217,7 +1263,7 @@ export const ApiService = {
         runtimeMs: payload.runtimeMs,
         testResults: payload.testResults,
         timestamp: payload.timestamp || new Date().toISOString(),
-      }, payload.completesLesson ?? payload.passed);
+      }, payload.completesLesson ?? payload.passed, payload.xpReward);
       if (!saved) throw new Error("Bài đã chấm nhưng chưa đồng bộ được. Vui lòng nộp lại khi có mạng.");
       const user = await SupabaseService.getUserById(userId);
       if (user) {

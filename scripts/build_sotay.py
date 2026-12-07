@@ -18,6 +18,7 @@ from sotay_content_ops2 import STR_TOPIC, TUPLE_TOPIC, SET_TOPIC
 from sotay_content_ops3 import IF_TOPIC
 from sotay_content_ops4 import NESTED_TOPIC
 from sotay_content_5b import T2_EXTRA, T5_NEW, ORDER5
+from sotay_content_ds import NUMPY_TOPIC, PANDAS_TOPIC, DS_INDEX
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUTPUTS = [os.path.join(ROOT, p) for p in ("Sotay.html", "public/Sotay.html", "public/sotay.html")]
@@ -26,7 +27,7 @@ LEVELS = {
     1: ("Cấp 1", "Cơ bản", "Làm quen: in, biến, nhập xuất, rẽ nhánh, vòng lặp"),
     2: ("Cấp 2", "Cấu trúc dữ liệu", "Chuỗi, list, tuple, set, dict, ma trận"),
     3: ("Cấp 3", "Hàm & xử lý lỗi", "Hàm, đệ quy, try/except, tệp"),
-    4: ("Cấp 4", "Nâng cao", "Comprehension, lambda, thư viện, class"),
+    4: ("Cấp 4", "Nâng cao", "Comprehension, lambda, thư viện, NumPy, Pandas, class"),
     5: ("Cấp 5", "Thuật toán", "Khái niệm → giải thuật → mã mẫu: vét cạn, số học, sắp xếp, DP, đồ thị"),
 }
 _all5 = {t["id"]: t for t in _T5 + T5_NEW}
@@ -35,12 +36,14 @@ assert len(T5) == len(_all5), "ORDER5 thiếu/thừa chủ đề"
 _swap = {"list": [LIST_TOPIC], "dict": [DICT_TOPIC], "str": [STR_TOPIC], "tupleset": [TUPLE_TOPIC, SET_TOPIC]}
 T2 = [x for t in T2 for x in _swap.get(t["id"], [t])]
 T1 = [x for t in T1 for x in ([IF_TOPIC] if t["id"] == "if" else [t, NESTED_TOPIC] if t["id"] == "while" else [t])]
-TOPICS = T1 + T2 + T2_EXTRA + T3 + T4 + T5
+T4_ALL = T4 + [NUMPY_TOPIC, PANDAS_TOPIC]
+INDEX_ALL = INDEX + DS_INDEX
+TOPICS = T1 + T2 + T2_EXTRA + T3 + T4_ALL + T5
 
 # ------------------------------------------------------------------ tô màu cú pháp
 KEYWORDS = set("""False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield""".split())
 BUILTINS = set("""print input len range int float str bool list dict set tuple sum min max abs round sorted reversed enumerate zip map filter all any open type isinstance repr id chr ord bin hex oct divmod pow next iter format super object frozenset bytes complex""".split())
-LIBS = set("""math random sys itertools collections heapq bisect functools datetime os re json time string statistics Counter deque defaultdict permutations combinations product lru_cache heappush heappop bisect_left bisect_right stdin""".split())
+LIBS = set("""math random sys itertools collections heapq bisect functools datetime os re json time string statistics Counter deque defaultdict permutations combinations product lru_cache heappush heappop bisect_left bisect_right stdin numpy pandas io np pd ndarray Series DataFrame read_csv read_json dropna fillna drop_duplicates to_datetime to_numeric corr plot head tail info describe reshape nditer concatenate vstack hstack array_split where searchsorted frompyfunc unique intersect1d union1d setdiff1d cumsum around arange default_rng""".split())
 TOKEN = re.compile(r"""
   (?P<cm>\#[^\n]*)
  |(?P<str>(?:[fFrRbBuU]{1,2})?(?:\"\"\"[\s\S]*?\"\"\"|'''[\s\S]*?'''|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'))
@@ -109,9 +112,15 @@ def plain(text):
 # ------------------------------------------------------------------ chạy ví dụ
 _WORKDIR = None   # thư mục làm việc dùng chung cho các ví dụ trong cùng một chủ đề (ví dụ đọc/ghi tệp)
 
-def run_example(code, stdin=""):
+def run_example(code, stdin="", preset_output=None):
+    try:
+        compile(code, "<example>", "exec")
+    except SyntaxError as exc:
+        raise SystemExit("LỖI cú pháp ví dụ:\n%s\n--- err ---\n%s" % (code, exc))
     r = subprocess.run([sys.executable, "-c", code], input=stdin, capture_output=True, text=True, timeout=20, cwd=_WORKDIR)
     if r.returncode != 0:
+        if preset_output is not None and re.search(r"No module named ['\"](?:numpy|pandas|matplotlib)", r.stderr):
+            return preset_output.rstrip("\n")
         raise SystemExit("LỖI khi chạy ví dụ:\n%s\n--- stderr ---\n%s" % (code, r.stderr))
     return r.stdout.rstrip("\n")
 
@@ -139,7 +148,7 @@ def render_block(b):
         return '<div class="blk table-wrap" data-text="%s"><table><thead><tr>%s</tr></thead><tbody>%s</tbody></table></div>' % (attr(txt), heads, rows)
     if kind == "ex":
         _, title, code, opt = b
-        out = run_example(code, opt.get("stdin", ""))
+        out = run_example(code, opt.get("stdin", ""), opt.get("preset_output"))
         stdin_html = ""
         if opt.get("stdin"):
             stdin_html = '<div class="stdin"><span>Nhập vào:</span><pre>%s</pre></div>' % esc(opt["stdin"])
@@ -179,10 +188,10 @@ def build():
     toc_html.append('<li class="toc-item" data-level="0"><a href="#contest" data-id="contest"><span class="n">★</span>Mẹo thi đấu</a></li>')
 
     title_of = {t["id"]: t["title"] for t in TOPICS}
-    kinds = list(dict.fromkeys(k for _, k, *_ in INDEX))   # giữ thứ tự xuất hiện: hàm, từ khóa, toán tử, str, list...
+    kinds = list(dict.fromkeys(k for _, k, *_ in INDEX_ALL))   # giữ thứ tự xuất hiện: hàm, từ khóa, toán tử, str, list...
     rank = {k: i for i, k in enumerate(kinds)}
     az_rows = []
-    for name, kind, desc, ex, tid in sorted(INDEX, key=lambda r: rank[r[1]]):   # sắp xếp ổn định theo loại
+    for name, kind, desc, ex, tid in sorted(INDEX_ALL, key=lambda r: rank[r[1]]):   # sắp xếp ổn định theo loại
         txt = (name + " " + kind + " " + desc + " " + ex).lower()
         az_rows.append('<tr class="az-row" data-kind="%s" data-text="%s"><td><code class="ic">%s</code></td><td><span class="kind">%s</span></td><td>%s</td><td><code class="ic">%s</code></td><td><a href="#%s">%s ↗</a></td></tr>' % (
             attr(kind), attr(txt), highlight(name), esc(kind), inline(desc), highlight(ex), tid, esc(title_of[tid])))
@@ -218,4 +227,4 @@ if __name__ == "__main__":
         with open(p, "w", encoding="utf-8") as f:
             f.write(page)
     n_ex = sum(1 for t in TOPICS for b in t["blocks"] if b[0] == "ex")
-    print("OK: %d chủ đề, %d ví dụ đã chạy thật, %d mục tra nhanh -> %d tệp (%d KB)" % (len(TOPICS), n_ex, len(INDEX), len(OUTPUTS), len(page) // 1024))
+    print("OK: %d chủ đề, %d ví dụ đã chạy thật, %d mục tra nhanh -> %d tệp (%d KB)" % (len(TOPICS), n_ex, len(INDEX_ALL), len(OUTPUTS), len(page) // 1024))

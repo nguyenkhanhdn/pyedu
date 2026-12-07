@@ -203,12 +203,32 @@ test("getStudentSampleSolutionBlockReason reflects XP <= 0, 3/day cap, and teach
   assert.equal(getStudentSampleSolutionBlockReason(student({ role: "admin", totalXp: -5 }), 10), null);
 });
 
+function hasLocalNumpyPandas(): boolean {
+  try {
+    execFileSync("python3", ["-c", "import numpy, pandas"], { stdio: "ignore", timeout: 3000 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 test("all lesson samples pass their test cases; shared exercises start with TODOs", () => {
+  const canRunDataScience = hasLocalNumpyPandas();
   let cases = 0;
   for (const module of CURRICULUM_MODULES) for (const lesson of module.lessons) {
     for (const practice of lesson.practices?.length ? lesson.practices : [lesson.practice]) {
       assert.ok(practice.sampleSolution?.trim(), `${lesson.id}/${practice.id}: missing sample`);
       if (/^(rn|vl)-/.test(practice.id || "")) assert.match(practice.starterCode, /TODO/);
+      const needsThirdPartyLibs = /^(t14|t15)-/.test(lesson.id) || /\bimport\s+(numpy|pandas)\b/.test(practice.sampleSolution!);
+      if (needsThirdPartyLibs && !canRunDataScience) {
+        execFileSync("python3", ["-c", "import ast, sys; ast.parse(sys.stdin.read())"], {
+          input: practice.sampleSolution!,
+          encoding: "utf8",
+          timeout: 5000,
+        });
+        assert.ok(practice.testCases.length >= 2, `${lesson.id}/${practice.id}: expected >= 2 testCases`);
+        continue;
+      }
       for (const tc of practice.testCases) {
         const actual = execFileSync("python3", ["-c", practice.sampleSolution!], { input: tc.input, encoding: "utf8", timeout: 5000 });
         assert.equal(actual.trim(), tc.expectedOutput.trim(), `${lesson.id}/${practice.id}/${tc.id}`);

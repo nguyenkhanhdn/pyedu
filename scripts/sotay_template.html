@@ -263,6 +263,7 @@ onmessage=async function(e){
   py.setStderr({batched:function(s){err+=s+'\n';}});
   py.setStdin({stdin:function(){return i<lines.length?lines[i++]:undefined;}});
   try{
+    if(/^\s*(?:import|from)\s+/m.test(m.code)&&py.loadPackagesFromImports){await py.loadPackagesFromImports(m.code);}
     g=py.globals.get('dict')(); g.set('__name__','__main__');
     await py.runPythonAsync(m.code,{globals:g});
   }catch(ex){fail=String(ex&&ex.message||ex);}
@@ -311,8 +312,8 @@ onmessage=async function(e){
         var id=++pySeq, t0=performance.now();
         var timer=setTimeout(function(){
           delete pyWaiters[id]; pyReset();
-          resolve({out:'',err:'Chương trình chạy quá 10 giây nên đã bị dừng (có thể có vòng lặp vô hạn).',ms:10000});
-        },10000);
+          resolve({out:'',err:'Chương trình chạy quá 30 giây nên đã bị dừng (có thể có vòng lặp vô hạn hoặc mạng tải thư viện chậm).',ms:30000});
+        },30000);
         pyWaiters[id]=function(m){clearTimeout(timer);m.ms=Math.round(performance.now()-t0);resolve(m)};
         pyWorker.postMessage({id:id,code:code,stdin:stdin});
       });

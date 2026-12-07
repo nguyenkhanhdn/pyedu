@@ -16,6 +16,8 @@ import { TOPIC_10_LISTS } from "./curriculum/topic10_lists";
 import { TOPIC_11_MATRIX } from "./curriculum/topic11_matrix";
 import { TOPIC_12_COMPREHENSIVE } from "./curriculum/topic12_comprehensive";
 import { TOPIC_13_APPLIED_PROJECTS } from "./curriculum/topic13_applied_projects";
+import { TOPIC_14_NUMPY } from "./curriculum/topic14_numpy";
+import { TOPIC_15_PANDAS } from "./curriculum/topic15_pandas";
 import { WARMUP_PRACTICES } from "./curriculum/warmups";
 import { polishPractice } from "../utils/problemText";
 
@@ -59,6 +61,8 @@ export const CURRICULUM_MODULES: Module[] = [
   TOPIC_10_LISTS,
   TOPIC_11_MATRIX,
   TOPIC_12_COMPREHENSIVE,
-  TOPIC_13_APPLIED_PROJECTS
+  TOPIC_13_APPLIED_PROJECTS,
+  TOPIC_14_NUMPY,
+  TOPIC_15_PANDAS
 ].map(withWarmups);
 

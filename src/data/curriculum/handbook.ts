@@ -323,5 +323,83 @@ else:
     tips: [
       "Lệnh return sẽ kết thúc hàm ngay lập tức khi được thực thi và trả giá trị về cho nơi gọi hàm."
     ]
+  },
+  {
+    id: "topic-7",
+    title: "7. Thư viện NumPy (ndarray, Cắt lát, Reshape, Random & ufunc)",
+    category: "Khoa học dữ liệu",
+    summary: "Khởi tạo ndarray, cắt lát, dtype/astype, copy/view, reshape, duyệt nditer, nối/tách, lọc Boolean, random và hàm phổ quát ufuncs.",
+    content: `### 1. Khởi tạo, Chỉ mục, Cắt lát & Kiểu dữ liệu
+- Nạp chuẩn: \`import numpy as np\`
+- Tạo mảng: \`np.array([1, 2, 3])\` (1-D), \`np.array([[1, 2], [3, 4]])\` (2-D), \`np.arange(start, stop, step)\`, \`np.zeros()\`, \`np.ones()\`.
+- Kiểm tra & ép kiểu: \`arr.ndim\`, \`arr.shape\`, \`arr.dtype\`, \`arr.astype('i')\`.
+- Truy cập & cắt lát: \`arr[i]\`, \`mat[hang, cot]\`, \`arr[start:end:step]\`.
+
+### 2. Copy vs View, Reshape, Nối & Tách
+- \`arr.copy()\` tạo bản sao độc lập (\`.base\` là \`None\`); \`arr.view()\` dùng chung bộ nhớ gốc.
+- \`arr.reshape(r, c)\` đổi hình dạng (\`-1\` để NumPy tự tính chiều còn lại; \`arr.reshape(-1)\` để làm phẳng).
+- Duyệt mọi chiều: \`for x in np.nditer(arr):\`.
+- Nối & tách: \`np.concatenate((a, b))\`, \`np.hstack()\`, \`np.vstack()\`, \`np.array_split(arr, k)\`.
+
+### 3. Tìm kiếm, Sắp xếp, Lọc, Random & ufunc
+- Tìm kiếm & sắp xếp: \`np.where(arr == x)\`, \`np.searchsorted(arr, x)\`, \`np.sort(arr)\`.
+- Lọc Boolean: \`arr[(arr >= 5) & (arr % 2 == 0)]\` (dùng \`&\`, \`|\` với dấu ngoặc đơn).
+- Ngẫu nhiên: \`np.random.randint()\`, \`np.random.rand()\`, \`np.random.choice()\`, \`np.random.normal()\`.
+- ufuncs & Tập hợp: \`np.add()\`, \`np.around()\`, \`np.cumsum()\`, \`np.diff()\`, \`np.unique()\`, \`np.intersect1d()\`, \`np.union1d()\`.`,
+    codeSnippet: `import numpy as np
+
+arr = np.array([12, 5, 18, 3, 25])
+# Lọc >= 10 và sắp xếp tăng dần
+filtered = np.sort(arr[arr >= 10])
+print("Đạt >= 10:", filtered.tolist())
+
+# Ma trận 2x3 & tổng hàng/cột
+mat = np.arange(1, 7).reshape(2, 3)
+print("Tổng hàng:", mat.sum(axis=1).tolist())
+print("Tổng cộng dồn:", np.cumsum(filtered).tolist())`,
+    tips: [
+      "Luôn đặt mỗi điều kiện lọc trong ngoặc đơn và nối bằng & hoặc |, không dùng từ khóa and/or trên mảng NumPy.",
+      "Dùng arr.copy() khi muốn sửa mảng mới mà vẫn bảo toàn dữ liệu mảng gốc."
+    ]
+  },
+  {
+    id: "topic-8",
+    title: "8. Thư viện Pandas (Series, DataFrame, CSV/JSON, Làm sạch & Tương quan)",
+    category: "Khoa học dữ liệu",
+    summary: "Làm việc với Series, DataFrame, loc/iloc, đọc CSV/JSON, head/tail/info, làm sạch NaN/trùng lặp, chuẩn hóa ngày và tính corr/plot.",
+    content: `### 1. Series & DataFrame cơ bản
+- Nạp chuẩn: \`import pandas as pd\`
+- \`pd.Series(data, index=[...])\`: Cột dữ liệu 1-D kèm nhãn (có thể tạo từ list hoặc dict).
+- \`pd.DataFrame(dict, index=[...])\`: Bảng 2-D nhiều cột.
+- Truy cập: \`df['TenCot']\`, \`df.loc['ten_hang']\` (theo nhãn), \`df.iloc[0]\` (theo vị trí nguyên).
+
+### 2. Đọc CSV / JSON & Phân tích tổng quan
+- Đọc dữ liệu: \`pd.read_csv('file.csv')\`, \`pd.read_json('file.json')\`, \`pd.read_csv(io.StringIO(text))\`.
+- Kiểm tra nhanh: \`df.head(5)\`, \`df.tail(5)\`, \`df.info()\`, \`df.describe()\`, \`df.shape\`, \`df.to_string()\`.
+
+### 3. Làm sạch dữ liệu & Tương quan
+- Ô trống: \`df.dropna()\` (xóa dòng thiếu) hoặc \`df.fillna(df['Col'].mean())\` (điền trung bình/trung vị).
+- Sai định dạng / giá trị sai: \`pd.to_datetime(df['Ngay'], format='mixed')\`, \`df.loc[df['Phut'] > 120, 'Phut'] = 120\`.
+- Trùng lặp: \`df.duplicated()\`, \`df.drop_duplicates()\`.
+- Tương quan & Biểu đồ: \`df.corr(numeric_only=True)\` (từ -1 đến +1), \`df.plot(kind='scatter', x='a', y='b')\`.`,
+    codeSnippet: `import io
+import pandas as pd
+
+csv_text = """Ten,Diem
+An,8.0
+Binh,NaN
+An,8.0
+Chi,10.0"""
+
+df = pd.read_csv(io.StringIO(csv_text)).drop_duplicates()
+df["Diem"] = pd.to_numeric(df["Diem"], errors="coerce")
+df["Diem"] = df["Diem"].fillna(df["Diem"].mean())
+
+print("Số dòng sạch:", len(df))
+print("Điểm TB:", round(df["Diem"].mean(), 2))`,
+    tips: [
+      "Nên xóa các dòng trùng lặp bằng drop_duplicates() trước khi tính mean() để không làm sai lệch thống kê.",
+      "Trong df.corr(), hệ số gần +1 là tương quan thuận mạnh, gần -1 là tương quan nghịch mạnh, gần 0 là ít liên hệ tuyến tính."
+    ]
   }
 ];

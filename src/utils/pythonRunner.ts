@@ -121,6 +121,9 @@ export class PythonRunner {
         globals = py.globals.get("dict")();
         globals.set("__name__", "__main__");   // để `if __name__ == "__main__":` hoạt động như Python thật
         try {
+          if (/^\s*(?:import|from)\s+/m.test(code) && typeof py.loadPackagesFromImports === "function") {
+            await py.loadPackagesFromImports(code);
+          }
           await py.runPythonAsync(code, { globals });
         } finally {
           // Pyodide chỉ trả về dòng đã kết thúc bằng "\n": thêm một xuống dòng để lấy nốt phần

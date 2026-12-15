@@ -24,14 +24,20 @@ import { RichInline, RichText } from "./RichText";
 import {
   ArrowLeft,
   Award,
+  BookOpen,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ClipboardCheck,
   Clock,
   Code,
+  Eye,
   Lightbulb,
   Lock,
   Play,
   Plus,
+  RefreshCw,
+  Save,
   Search,
   Send,
   Shuffle,
@@ -67,10 +73,18 @@ export const QualityExamView: React.FC = () => {
   const [exams, setExams] = useState<QualityExam[]>([]);
   const [submissions, setSubmissions] = useState<QualityExamSubmission[]>([]);
   const [loading, setLoading] = useState(true);
-  const [screen, setScreen] = useState<"list" | "create" | "take" | "ranking">("list");
+  const [screen, setScreen] = useState<"list" | "create" | "take" | "ranking" | "manage">("list");
 
-  // Active exam state for ranking / taking
+  // Active exam state for ranking / taking / managing
   const [activeExam, setActiveExam] = useState<QualityExam | null>(null);
+
+  // Manage (view & swap) exam problems state (teacher/admin)
+  const [manageProblemIds, setManageProblemIds] = useState<string[]>([]);
+  const [expandedProblemId, setExpandedProblemId] = useState<string | null>(null);
+  const [swappingIdx, setSwappingIdx] = useState<number | null>(null);
+  const [swapSearch, setSwapSearch] = useState("");
+  const [swapDiff, setSwapDiff] = useState<"all" | "Dễ" | "Trung bình" | "Khó">("all");
+  const [isSavingManage, setIsSavingManage] = useState(false);
 
   // Create exam form (teacher/admin)
   const [title, setTitle] = useState("");
@@ -375,6 +389,98 @@ export const QualityExamView: React.FC = () => {
     return rows.find((r) => r.userId === currentUser.id) || null;
   };
 
+  const handleOpenManageExam = (exam: QualityExam) => {
+    setActiveExam(exam);
+    setManageProblemIds([...exam.problemIds]);
+    setExpandedProblemId(exam.problemIds[0] || null);
+    setSwappingIdx(null);
+    setSwapSearch("");
+    setSwapDiff("all");
+    setNotice(null);
+    setScreen("manage");
+  };
+
+  const handleRandomSwapAt = (idx: number, preferHarder = false) => {
+    const currentId = manageProblemIds[idx];
+    const currentProb = problemById.get(currentId);
+    const used = new Set(manageProblemIds);
+    const diffRank: Record<string, number> = { "Dễ": 0, "Trung bình": 1, "Khó": 2, "HSG": 3 };
+    const curRank = currentProb ? (diffRank[currentProb.difficulty] ?? 0) : 0;
+
+    let candidates = bangAPool.filter((p) => !used.has(p.id));
+    if (preferHarder) {
+      const harder = candidates.filter((p) => (diffRank[p.difficulty] ?? 0) > curRank);
+      if (harder.length > 0) candidates = harder;
+    }
+    if (candidates.length === 0) {
+      setNotice("Không còn đề nào khác trong ngân hàng để đổi.");
+      return;
+    }
+    const replacement = candidates[Math.floor(Math.random() * candidates.length)];
+    setManageProblemIds((prev) => prev.map((id, i) => (i === idx ? replacement.id : id)));
+    setExpandedProblemId(replacement.id);
+    setSwappingIdx(null);
+    setNotice(`Đã đổi Bài ${idx + 1} sang "${replacement.title}" (${replacement.difficulty}). Nhớ nhấn "Lưu bộ đề" để áp dụng.`);
+  };
+
+  const handleReplaceProblemAt = (idx: number, newProblemId: string) => {
+    const newProb = problemById.get(newProblemId);
+    setManageProblemIds((prev) => prev.map((id, i) => (i === idx ? newProblemId : id)));
+    setExpandedProblemId(newProblemId);
+    setSwappingIdx(null);
+    if (newProb) {
+      setNotice(`Đã chọn lại Bài ${idx + 1}: "${newProb.title}" (${newProb.difficulty}). Nhớ nhấn "Lưu bộ đề" để áp dụng.`);
+    }
+  };
+
+  const handleRemoveProblemAt = (idx: number) => {
+    if (manageProblemIds.length <= MIN_EXAM_PROBLEMS) {
+      setNotice(`Mỗi kỳ khảo sát cần tối thiểu ${MIN_EXAM_PROBLEMS} đề.`);
+      return;
+    }
+    setManageProblemIds((prev) => prev.filter((_, i) => i !== idx));
+    setSwappingIdx(null);
+  };
+
+  const handleAddOneProblem = () => {
+    if (manageProblemIds.length >= MAX_EXAM_PROBLEMS) return;
+    const used = new Set(manageProblemIds);
+    const candidates = bangAPool.filter((p) => !used.has(p.id));
+    if (candidates.length === 0) return;
+    const nextProb = candidates[Math.floor(Math.random() * candidates.length)];
+    setManageProblemIds((prev) => [...prev, nextProb.id]);
+    setExpandedProblemId(nextProb.id);
+    setNotice(`Đã thêm "${nextProb.title}" (${nextProb.difficulty}). Nhớ nhấn "Lưu bộ đề".`);
+  };
+
+  const handleSaveManageProblems = async () => {
+    if (!activeExam) return;
+    if (manageProblemIds.length < MIN_EXAM_PROBLEMS || manageProblemIds.length > MAX_EXAM_PROBLEMS) {
+      setNotice(`Vui lòng giữ từ ${MIN_EXAM_PROBLEMS} đến ${MAX_EXAM_PROBLEMS} đề.`);
+      return;
+    }
+    setIsSavingManage(true);
+    try {
+      const nextExams = await QualityExamService.updateExamProblems(activeExam.id, manageProblemIds, "manual");
+      setExams(nextExams);
+      setActiveExam({ ...activeExam, problemIds: manageProblemIds, selectionMode: "manual" });
+      setNotice(`Đã lưu bộ đề mới cho kỳ khảo sát "${activeExam.title}" (${manageProblemIds.length} bài).`);
+    } finally {
+      setIsSavingManage(false);
+    }
+  };
+
+  const filteredSwapPool = useMemo(() => {
+    const q = swapSearch.trim().toLowerCase();
+    const used = new Set(manageProblemIds);
+    return bangAPool.filter((p) => {
+      if (used.has(p.id)) return false;
+      const okDiff = swapDiff === "all" || p.difficulty === swapDiff;
+      const okQ = !q || p.title.toLowerCase().includes(q) || (p.source || "").toLowerCase().includes(q);
+      return okDiff && okQ;
+    });
+  }, [bangAPool, manageProblemIds, swapDiff, swapSearch]);
+
   return (
     <div className="flex-1 flex flex-col overflow-hidden bg-slate-50 text-slate-800">
       {/* Header */}
@@ -532,6 +638,15 @@ export const QualityExamView: React.FC = () => {
                             <span>{myBest ? "Làm lại" : "Bắt đầu làm bài"}</span>
                           </button>
                         )}
+                        {isStaff && (
+                          <button
+                            onClick={() => handleOpenManageExam(exam)}
+                            className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 cursor-pointer"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            <span>Xem & Đổi đề</span>
+                          </button>
+                        )}
                         <button
                           onClick={() => {
                             setActiveExam(exam);
@@ -540,7 +655,7 @@ export const QualityExamView: React.FC = () => {
                           className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 cursor-pointer"
                         >
                           <Trophy className="h-3.5 w-3.5" />
-                          <span>Xếp hạng & Đánh giá</span>
+                          <span>Xếp hạng</span>
                         </button>
                         {isStaff && (
                           <>
@@ -947,8 +1062,8 @@ export const QualityExamView: React.FC = () => {
               </div>
 
               {/* Right: Code Editor & Auto-grade */}
-              <div className="lg:w-1/2 flex flex-col bg-slate-900 text-slate-100 overflow-hidden">
-                <div className="px-4 py-2 bg-slate-800 border-b border-slate-700 flex items-center justify-between gap-2">
+              <div className="lg:w-1/2 flex flex-col min-h-[420px] bg-slate-900 text-slate-100 overflow-hidden">
+                <div className="px-4 py-2 bg-slate-800 border-b border-slate-700 flex items-center justify-between gap-2 shrink-0">
                   <span className="text-xs font-mono text-slate-300">main.py — Bài {currentProblemIdx + 1}</span>
                   <div className="flex items-center gap-2">
                     <button
@@ -970,7 +1085,7 @@ export const QualityExamView: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="flex-1 overflow-auto min-h-[260px]">
+                <div className="relative flex-1 min-h-[320px] overflow-hidden">
                   <CodeEditor
                     value={codeMap[currentProblem.id] || ""}
                     onChange={(val) =>
@@ -979,12 +1094,12 @@ export const QualityExamView: React.FC = () => {
                         [currentProblem.id]: val,
                       }))
                     }
-                    className="h-full"
+                    lineNumbers
                   />
                 </div>
 
                 {sampleOutput && (
-                  <div className="p-3 border-t border-slate-700 bg-slate-950 text-xs font-mono max-h-40 overflow-y-auto">
+                  <div className="p-3 border-t border-slate-700 bg-slate-950 text-xs font-mono max-h-40 overflow-y-auto shrink-0">
                     <div className={`font-bold mb-1 ${sampleOutput.ok ? "text-emerald-400" : "text-rose-400"}`}>
                       {sampleOutput.ok ? "Kết quả chạy thử (test mẫu #1):" : "Lỗi thực thi:"}
                     </div>
@@ -1100,6 +1215,203 @@ export const QualityExamView: React.FC = () => {
                 </table>
               </div>
             )}
+          </div>
+        )}
+
+        {/* SCREEN 5: MANAGE / VIEW & SWAP EXAM PROBLEMS (TEACHER/ADMIN) */}
+        {screen === "manage" && isStaff && activeExam && (
+          <div className="max-w-6xl mx-auto p-4 sm:p-6 lg:p-8 space-y-5">
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 flex flex-wrap items-center justify-between gap-4 shadow-xs">
+              <div>
+                <h2 className="text-lg font-black text-slate-900 flex items-center gap-2">
+                  <BookOpen className="h-5 w-5 text-indigo-600" />
+                  Bộ đề kỳ khảo sát: {activeExam.title}
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {manageProblemIds.length} bài • {activeExam.durationMinutes} phút — Xem nội dung từng đề và đổi câu khác nếu thấy quá dễ hoặc chưa phù hợp.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {manageProblemIds.length < MAX_EXAM_PROBLEMS && (
+                  <button
+                    type="button"
+                    onClick={handleAddOneProblem}
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Thêm câu (tối đa {MAX_EXAM_PROBLEMS})</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleSaveManageProblems}
+                  disabled={isSavingManage}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm cursor-pointer disabled:opacity-60"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  <span>{isSavingManage ? "Đang lưu..." : "Lưu bộ đề"}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-4">
+              {manageProblemIds.map((pid, idx) => {
+                const p = problemById.get(pid);
+                if (!p) return null;
+                const isExpanded = expandedProblemId === pid;
+                const isSwapping = swappingIdx === idx;
+                return (
+                  <div key={`${pid}-${idx}`} className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                    <div className="p-4 flex flex-wrap items-center justify-between gap-3 bg-slate-50/70 border-b border-slate-100">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="px-2.5 py-0.5 rounded-lg bg-indigo-600 text-white text-xs font-bold">
+                            Bài {idx + 1}
+                          </span>
+                          <span className={`px-2 py-0.5 rounded-md text-xs font-bold ${DIFF_BADGE[p.difficulty]}`}>
+                            {p.difficulty}
+                          </span>
+                          {p.source && (
+                            <span className="text-xs text-slate-500 bg-white border border-slate-200 px-2 py-0.5 rounded">
+                              {p.source}
+                            </span>
+                          )}
+                        </div>
+                        <h3 className="text-sm font-black text-slate-900 mt-1.5">{p.title}</h3>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleRandomSwapAt(idx, true)}
+                          className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 cursor-pointer"
+                          title="Đổi ngẫu nhiên sang một câu khó hơn (nếu có)"
+                        >
+                          <RefreshCw className="h-3.5 w-3.5" />
+                          <span>Đổi câu khó hơn</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSwappingIdx(isSwapping ? null : idx);
+                            setSwapSearch("");
+                            setSwapDiff("all");
+                          }}
+                          className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
+                            isSwapping
+                              ? "bg-slate-900 text-white border-slate-900"
+                              : "bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200"
+                          }`}
+                        >
+                          <Shuffle className="h-3.5 w-3.5" />
+                          <span>Chọn câu khác</span>
+                        </button>
+                        {manageProblemIds.length > MIN_EXAM_PROBLEMS && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveProblemAt(idx)}
+                            className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 border border-rose-200 cursor-pointer"
+                            title="Bỏ câu này"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setExpandedProblemId(isExpanded ? null : pid)}
+                          className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 cursor-pointer"
+                        >
+                          {isExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                          <span>{isExpanded ? "Thu gọn" : "Xem đề"}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {isSwapping && (
+                      <div className="p-4 bg-indigo-50/50 border-b border-indigo-100 space-y-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <div className="relative flex-1 min-w-[200px]">
+                            <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
+                            <input
+                              value={swapSearch}
+                              onChange={(e) => setSwapSearch(e.target.value)}
+                              placeholder="Tìm bài trong ngân hàng Đề thi Bảng A..."
+                              className="w-full pl-8 pr-3 py-2 text-xs bg-white border border-slate-200 rounded-xl"
+                            />
+                          </div>
+                          {(["all", "Dễ", "Trung bình", "Khó"] as const).map((d) => (
+                            <button
+                              type="button"
+                              key={d}
+                              onClick={() => setSwapDiff(d)}
+                              className={`px-3 py-1.5 rounded-full text-xs font-semibold border cursor-pointer ${
+                                swapDiff === d
+                                  ? "bg-slate-900 text-white border-slate-900"
+                                  : "bg-white text-slate-600 border-slate-200"
+                              }`}
+                            >
+                              {d === "all" ? "Tất cả" : d}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="max-h-60 overflow-y-auto grid grid-cols-1 md:grid-cols-2 gap-2">
+                          {filteredSwapPool.map((cand) => (
+                            <button
+                              type="button"
+                              key={cand.id}
+                              onClick={() => handleReplaceProblemAt(idx, cand.id)}
+                              className="text-left p-2.5 rounded-xl bg-white border border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/60 text-xs flex items-center justify-between gap-2 cursor-pointer"
+                            >
+                              <div className="min-w-0">
+                                <div className="font-bold text-slate-900 truncate">{cand.title}</div>
+                                <div className="text-[11px] text-slate-500 truncate">{cand.source}</div>
+                              </div>
+                              <span className={`px-2 py-0.5 rounded-md text-[11px] font-bold shrink-0 ${DIFF_BADGE[cand.difficulty]}`}>
+                                {cand.difficulty}
+                              </span>
+                            </button>
+                          ))}
+                          {filteredSwapPool.length === 0 && (
+                            <div className="col-span-2 text-center py-4 text-xs text-slate-500">
+                              Không tìm thấy đề phù hợp.
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {isExpanded && (
+                      <div className="p-4 sm:p-5 space-y-4 text-xs sm:text-sm">
+                        <RichText className="text-slate-700 bg-slate-50 p-3.5 rounded-xl border border-slate-200" text={p.problemStatement} />
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                          <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-100 space-y-1">
+                            <div className="font-bold text-blue-900">Dữ liệu vào (Input)</div>
+                            <RichText className="text-blue-900" text={p.inputFormat} />
+                          </div>
+                          <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-100 space-y-1">
+                            <div className="font-bold text-emerald-900">Dữ liệu ra (Output)</div>
+                            <RichText className="text-emerald-900" text={p.outputFormat} />
+                          </div>
+                        </div>
+                        {p.sampleCases?.length > 0 && (
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
+                            {p.sampleCases.map((s, si) => (
+                              <div key={si} className="rounded-xl border border-slate-200 overflow-hidden">
+                                <div className="bg-slate-100 px-3 py-1 font-bold text-slate-700">Ví dụ {si + 1}</div>
+                                <div className="grid grid-cols-2 divide-x divide-slate-200 font-mono bg-white">
+                                  <pre className="p-2 whitespace-pre-wrap">{s.input || "(rỗng)"}</pre>
+                                  <pre className="p-2 whitespace-pre-wrap text-emerald-700 font-semibold">{s.output}</pre>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>

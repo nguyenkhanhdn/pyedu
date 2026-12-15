@@ -89,6 +89,19 @@ export const QualityExamService = {
     return next;
   },
 
+  async updateExamProblems(
+    examId: string,
+    problemIds: string[],
+    selectionMode: "random" | "manual" = "manual"
+  ): Promise<QualityExam[]> {
+    const current = await this.loadExams();
+    const next = current.map((e) =>
+      e.id === examId ? { ...e, problemIds, selectionMode } : e
+    );
+    await this.saveExams(next);
+    return next;
+  },
+
   async deleteExam(examId: string): Promise<QualityExam[]> {
     const current = await this.loadExams();
     const next = current.filter((e) => e.id !== examId);

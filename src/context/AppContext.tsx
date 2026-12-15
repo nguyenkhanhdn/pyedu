@@ -23,7 +23,7 @@ import {
 } from "../types";
 import { ChatService } from "../services/chatService";
 import { subscribeChatRealtime, ChatConnectionStatus } from "../services/chatRealtime";
-import { buildClassRoomId, buildDmRoomId, canAccessChatRoom, CLASS_ALL_ROOM_ID, countUnreadMessages, mergeChatMessages } from "../utils/chatRooms";
+import { buildDmRoomId, canAccessChatRoom, countUnreadMessages, mergeChatMessages } from "../utils/chatRooms";
 import {
   CURRICULUM_MODULES,
   BADGES_DATA,
@@ -191,7 +191,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [chatThreads, setChatThreads] = useState<Record<string, DirectChatMessage[]>>({});
   const [chatReadTimestamps, setChatReadTimestamps] = useState<Record<string, number>>({});
   const [chatConnectionStatus, setChatConnectionStatus] = useState<ChatConnectionStatus>("offline");
-  const [selectedChatRoomId, setSelectedChatRoomId] = useState<string | null>(CLASS_ALL_ROOM_ID);
+  const [selectedChatRoomId, setSelectedChatRoomId] = useState<string | null>(null);
 
   // 2. Selected Lesson State
   const [selectedLesson, setSelectedLessonState] = useState<Lesson>(() => {
@@ -1199,7 +1199,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSampleSolutionDailyUsage(null);
     setChatThreads({});
     setChatReadTimestamps({});
-    setSelectedChatRoomId(CLASS_ALL_ROOM_ID);
+    setSelectedChatRoomId(null);
   };
 
   // Kiểm tra lại phiên đăng nhập đã lưu: tài khoản bị khóa / chuyển về chờ duyệt / bị reset sẽ được đồng bộ
@@ -1424,9 +1424,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const openClassChat = (grade?: string) => {
-    const roomId = buildClassRoomId(grade || (currentUser?.role === "student" ? currentUser.grade : "all"));
-    setSelectedChatRoomId(roomId);
+  const openClassChat = (_grade?: string) => {
+    setSelectedChatRoomId(null);
     setActiveTab("chat");
   };
 

@@ -68,9 +68,7 @@ export function canAccessChatRoom(
   if (!parsed) return false;
 
   if (parsed.kind === "class") {
-    if (isStaffRole(user.role)) return true;
-    if (parsed.grade === "all") return true;
-    return (user.grade || "").trim() === parsed.grade;
+    return false;
   }
 
   return parsed.participants[0] === user.id || parsed.participants[1] === user.id;
@@ -139,56 +137,8 @@ export interface ClassChannelDescriptor {
   studentCount?: number;
 }
 
-export function getVisibleClassChannels(currentUser: User, allUsers: User[]): ClassChannelDescriptor[] {
-  const activeStudents = allUsers.filter(
-    u => u.role === "student" && isActiveAccount(u)
-  );
-  const gradeCounts = new Map<string, number>();
-  for (const st of activeStudents) {
-    const g = (st.grade || "").trim();
-    if (!g) continue;
-    gradeCounts.set(g, (gradeCounts.get(g) || 0) + 1);
-  }
-
-  const channels: ClassChannelDescriptor[] = [
-    {
-      roomId: CLASS_ALL_ROOM_ID,
-      grade: "all",
-      title: "Thông báo & Trao đổi chung",
-      subtitle: isStaffRole(currentUser.role)
-        ? `Giáo viên · Toàn bộ ${activeStudents.length} học sinh`
-        : "Giáo viên & Tất cả học sinh",
-      studentCount: activeStudents.length,
-    },
-  ];
-
-  if (isStaffRole(currentUser.role)) {
-    const sortedGrades = Array.from(gradeCounts.keys()).sort((a, b) => a.localeCompare(b, "vi"));
-    for (const g of sortedGrades) {
-      const cnt = gradeCounts.get(g) || 0;
-      channels.push({
-        roomId: buildClassRoomId(g),
-        grade: g,
-        title: g,
-        subtitle: `${cnt} học sinh`,
-        studentCount: cnt,
-      });
-    }
-  } else {
-    const myGrade = (currentUser.grade || "").trim();
-    if (myGrade) {
-      const cnt = gradeCounts.get(myGrade) || 1;
-      channels.push({
-        roomId: buildClassRoomId(myGrade),
-        grade: myGrade,
-        title: myGrade,
-        subtitle: `Lớp của bạn · ${cnt} học sinh`,
-        studentCount: cnt,
-      });
-    }
-  }
-
-  return channels;
+export function getVisibleClassChannels(_currentUser: User, _allUsers: User[]): ClassChannelDescriptor[] {
+  return [];
 }
 
 export function getVisibleDmPeers(

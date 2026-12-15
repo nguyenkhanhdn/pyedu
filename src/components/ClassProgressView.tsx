@@ -79,11 +79,11 @@ export const ClassProgressView: React.FC = () => {
           </div>
           <button
             type="button"
-            onClick={() => openClassChat(grade === "all" ? "all" : grade)}
+            onClick={() => openClassChat()}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold cursor-pointer whitespace-nowrap self-start sm:self-center"
           >
             <MessageCircle className="h-4 w-4" />
-            <span>Chat lớp &amp; Nhắn riêng HS</span>
+            <span>Nhắn riêng với HS</span>
           </button>
         </div>
 

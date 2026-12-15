@@ -3,10 +3,8 @@ import type { DirectChatMessage, User } from "../types";
 import { GROUP_MESSAGE_MAX_LENGTH } from "../types";
 import { assertChatAllowed } from "../utils/chatRateLimit";
 import {
-  buildClassRoomId,
   canAccessChatRoom,
   canCreateDmBetween,
-  CLASS_ALL_ROOM_ID,
   getDmPeerId,
   isStaffRole,
   MAX_CHAT_ROOM_MESSAGES,
@@ -146,28 +144,13 @@ export const ChatService = {
 
     if (supabase) {
       try {
-        const classQuery = isStaffRole(currentUser.role)
-          ? supabase.from("app_settings").select("key,value").like("key", `${ROOM_KEY_PREFIX}class:%`)
-          : supabase
-              .from("app_settings")
-              .select("key,value")
-              .in(
-                "key",
-                Array.from(
-                  new Set([
-                    `${ROOM_KEY_PREFIX}${CLASS_ALL_ROOM_ID}`,
-                    ...(currentUser.grade?.trim() ? [`${ROOM_KEY_PREFIX}${buildClassRoomId(currentUser.grade)}`] : []),
-                  ])
-                )
-              );
-
         const dmQuery = supabase
           .from("app_settings")
           .select("key,value")
           .or(`key.like.${ROOM_KEY_PREFIX}dm~${currentUser.id}~%,key.like.${ROOM_KEY_PREFIX}dm~%~${currentUser.id}`);
 
-        const [classRes, dmRes] = await Promise.all([classQuery, dmQuery]);
-        const rows = [...(classRes.data || []), ...(dmRes.data || [])];
+        const dmRes = await dmQuery;
+        const rows = dmRes.data || [];
         for (const row of rows) {
           const key = String(row.key || "");
           if (!key.startsWith(ROOM_KEY_PREFIX)) continue;

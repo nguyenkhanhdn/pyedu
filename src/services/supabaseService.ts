@@ -541,7 +541,7 @@ export class SupabaseService {
       if (updates.fullName !== undefined) dbUpdates.full_name = updates.fullName;
       if (updates.email !== undefined) dbUpdates.email = updates.email;
       if (updates.role !== undefined) dbUpdates.role = updates.role;
-      if (updates.password !== undefined) dbUpdates.password = updates.password;
+      if (updates.password !== undefined) dbUpdates.password = updates.password.trim();
       if (updates.status !== undefined) dbUpdates.status = updates.status;
       if (updates.banReason !== undefined) dbUpdates.ban_reason = updates.banReason;
       if (updates.bannedAt !== undefined) dbUpdates.banned_at = updates.bannedAt;
@@ -596,6 +596,43 @@ export class SupabaseService {
     } catch (e) {
       console.warn("Supabase updateUserProfile error:", e);
       return null;
+    }
+  }
+
+  /**
+   * Đặt lại mật khẩu trực tiếp trên bảng users (chỉ cập nhật cột password).
+   * Tránh bị lỗi do các cột phụ khác khi cập nhật toàn bộ hồ sơ.
+   */
+  public static async resetUserPassword(
+    userId: string,
+    newPassword: string
+  ): Promise<{ ok: boolean; error?: string }> {
+    const clean = (newPassword || "").trim();
+    if (!clean) {
+      return { ok: false, error: "Mật khẩu mới không được để trống." };
+    }
+    const supabase = getSupabase();
+    if (!supabase) {
+      return { ok: false, error: "Chưa kết nối Supabase." };
+    }
+    try {
+      const { data, error } = await supabase
+        .from("users")
+        .update({ password: clean })
+        .eq("id", userId)
+        .select("id")
+        .maybeSingle();
+      if (error) {
+        console.warn("Supabase resetUserPassword error:", error);
+        return { ok: false, error: error.message || "Không thể cập nhật mật khẩu trên Supabase." };
+      }
+      if (!data) {
+        return { ok: false, error: "Không tìm thấy tài khoản trên Supabase để đặt lại mật khẩu." };
+      }
+      return { ok: true };
+    } catch (e: any) {
+      console.warn("Supabase resetUserPassword exception:", e);
+      return { ok: false, error: e?.message || "Lỗi kết nối Supabase khi đặt lại mật khẩu." };
     }
   }
 

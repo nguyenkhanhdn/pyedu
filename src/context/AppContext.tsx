@@ -56,6 +56,7 @@ interface AppContextType {
   // Admin Management Actions
   adminCreateUser: (userData: { username: string; email: string; fullName: string; grade: string; role: 'student' | 'teacher' | 'admin'; school?: string; password?: string }) => Promise<boolean>;
   adminUpdateUser: (userId: string, updates: Partial<User> & { password?: string }) => Promise<boolean>;
+  adminResetPassword: (userId: string, newPassword: string) => Promise<{ ok: boolean; error?: string }>;
   adminDeleteUser: (userId: string, username?: string, email?: string, fullName?: string) => Promise<boolean>;
   adminBatchDeleteUsers: (userIds: string[]) => Promise<boolean>;
   adminResetUserProgress: (userId: string) => Promise<boolean>;
@@ -881,6 +882,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const adminResetPassword = async (userId: string, newPassword: string): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const res = await ApiService.adminResetPassword(userId, newPassword);
+      if (res.ok) {
+        const clean = newPassword.trim();
+        setAllUsers(prev => prev.map(u => u.id === userId ? { ...u, password: clean } : u));
+      }
+      return res;
+    } catch (e: any) {
+      console.error("Admin reset password error:", e);
+      return { ok: false, error: e?.message || "Không thể đặt lại mật khẩu." };
+    }
+  };
+
   const adminDeleteUser = async (userId: string, username?: string, email?: string, fullName?: string): Promise<boolean> => {
     try {
       const success = await ApiService.adminDeleteUser(userId, username, email, fullName);
@@ -1683,6 +1698,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         // Admin methods
         adminCreateUser,
         adminUpdateUser,
+        adminResetPassword,
         adminDeleteUser,
         adminBatchDeleteUsers,
         adminResetUserProgress,

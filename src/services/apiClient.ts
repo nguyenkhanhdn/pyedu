@@ -1173,17 +1173,34 @@ export const ApiService = {
   },
 
   async adminUpdateUser(userId: string, updates: Partial<User> & { password?: string }): Promise<User | null> {
+    const cleanUpdates = updates.password !== undefined
+      ? { ...updates, password: updates.password.trim() || undefined }
+      : updates;
     if (SupabaseService.isAvailable()) {
-      const saved = await SupabaseService.updateUserProfile(userId, updates);
+      const saved = await SupabaseService.updateUserProfile(userId, cleanUpdates);
       if (!saved) return null;
       const users = LocalDataManager.getUsers();
       const idx = users.findIndex(u => u.id === saved.id);
-      if (idx >= 0) users[idx] = saved;
-      else users.push(saved);
+      const merged = cleanUpdates.password ? { ...saved, password: cleanUpdates.password } : saved;
+      if (idx >= 0) users[idx] = merged;
+      else users.push(merged);
       LocalDataManager.saveUsers(users);
       return saved;
     }
-    return LocalDataManager.updateUser(userId, updates);
+    return LocalDataManager.updateUser(userId, cleanUpdates);
+  },
+
+  async adminResetPassword(userId: string, newPassword: string): Promise<{ ok: boolean; error?: string }> {
+    const clean = (newPassword || "").trim();
+    if (!clean) {
+      return { ok: false, error: "Mật khẩu mới không được để trống." };
+    }
+    if (SupabaseService.isAvailable()) {
+      const res = await SupabaseService.resetUserPassword(userId, clean);
+      if (!res.ok) return res;
+    }
+    LocalDataManager.updateUser(userId, { password: clean });
+    return { ok: true };
   },
 
   async adminBatchAddXp(userIds: string[], xpAmount: number): Promise<void> {

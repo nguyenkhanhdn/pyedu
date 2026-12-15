@@ -59,6 +59,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenSupabaseSy
     allUsers,
     adminCreateUser,
     adminUpdateUser,
+    adminResetPassword,
     adminDeleteUser,
     adminBatchDeleteUsers,
     adminBatchAddXp,
@@ -98,6 +99,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenSupabaseSy
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [userToDelete, setUserToDelete] = useState<User | null>(null);
   const [resetTargets, setResetTargets] = useState<User[] | null>(null);
+  const [userToResetPassword, setUserToResetPassword] = useState<User | null>(null);
+  const [newPasswordInput, setNewPasswordInput] = useState<string>("123456");
+  const [resetPasswordError, setResetPasswordError] = useState<string | null>(null);
   const [userToBlock, setUserToBlock] = useState<User | null>(null);
   const [userToReject, setUserToReject] = useState<User | null>(null);
   const [blockReason, setBlockReason] = useState<string>("Vi phạm quy chế sử dụng hệ thống PyEdu");
@@ -308,18 +312,59 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenSupabaseSy
       weeklyXp: Number.isFinite(nextWeeklyXp) ? nextWeeklyXp : 0,
       streakDays: Number(formData.streakDays)
     };
-    if (formData.password) {
-      updates.password = formData.password;
-    }
-
+    const trimmedPassword = formData.password.trim();
     const success = await adminUpdateUser(editingUser.id, updates);
+
+    let pwdOk = true;
+    let pwdError: string | undefined;
+    if (trimmedPassword) {
+      const pwdRes = await adminResetPassword(editingUser.id, trimmedPassword);
+      pwdOk = pwdRes.ok;
+      pwdError = pwdRes.error;
+    }
     setIsProcessing(false);
 
-    if (success) {
-      showAlert("success", `Cập nhật hồ sơ tài khoản "${editingUser.username}" thành công!`);
+    if (success && pwdOk) {
+      showAlert(
+        "success",
+        trimmedPassword
+          ? `Đã cập nhật hồ sơ và đặt lại mật khẩu cho "${editingUser.username}" thành công!`
+          : `Cập nhật hồ sơ tài khoản "${editingUser.username}" thành công!`
+      );
       setEditingUser(null);
+    } else if (!pwdOk) {
+      showAlert("error", `Không thể đổi mật khẩu: ${pwdError || "Lỗi không xác định."}`);
     } else {
       showAlert("error", "Có lỗi xảy ra khi cập nhật thông tin người dùng.");
+    }
+  };
+
+  const handleOpenResetPassword = (user: User) => {
+    setUserToResetPassword(user);
+    setNewPasswordInput("123456");
+    setResetPasswordError(null);
+  };
+
+  const handleConfirmResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!userToResetPassword) return;
+    const clean = newPasswordInput.trim();
+    if (!clean) {
+      setResetPasswordError("Vui lòng nhập mật khẩu mới.");
+      return;
+    }
+    setIsProcessing(true);
+    setResetPasswordError(null);
+    const res = await adminResetPassword(userToResetPassword.id, clean);
+    setIsProcessing(false);
+    if (res.ok) {
+      showAlert(
+        "success",
+        `Đã đặt lại mật khẩu cho @${userToResetPassword.username} (${userToResetPassword.fullName}) thành "${clean}"!`
+      );
+      setUserToResetPassword(null);
+    } else {
+      setResetPasswordError(res.error || "Không thể đặt lại mật khẩu. Vui lòng thử lại.");
     }
   };
 
@@ -1370,6 +1415,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenSupabaseSy
                                   <Edit3 className="h-4 w-4" />
                                 </button>
 
+                                {/* Reset Password */}
+                                {!isPending && (
+                                  <button
+                                    onClick={() => handleOpenResetPassword(user)}
+                                    className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
+                                    title="Đặt lại mật khẩu cho tài khoản này"
+                                  >
+                                    <KeyRound className="h-4 w-4" />
+                                  </button>
+                                )}
+
                                 {/* Reset Progress (only for active users) */}
                                 {!isPending && (
                                   <button
@@ -1998,6 +2054,78 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenSupabaseSy
                 {isProcessing ? "Đang xử lý..." : "Xác nhận Từ chối"}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Đặt lại mật khẩu cho học sinh / người dùng */}
+      {userToResetPassword && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-200">
+            <div className="px-6 py-4 bg-gradient-to-r from-emerald-600 to-teal-600 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <KeyRound className="h-5 w-5" />
+                <h3 className="font-bold text-sm">Đặt lại mật khẩu</h3>
+              </div>
+              <button
+                onClick={() => setUserToResetPassword(null)}
+                className="text-white/80 hover:text-white cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmResetPassword} className="p-6 space-y-4">
+              <p className="text-xs text-slate-600">
+                Đặt lại mật khẩu đăng nhập cho tài khoản{" "}
+                <strong className="text-slate-900">@{userToResetPassword.username}</strong> (
+                {userToResetPassword.fullName}).
+              </p>
+
+              {resetPasswordError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+                  {resetPasswordError}
+                </div>
+              )}
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-semibold text-slate-700">Mật khẩu mới *</label>
+                  <button
+                    type="button"
+                    onClick={() => setNewPasswordInput("123456")}
+                    className="text-[11px] font-bold text-emerald-700 hover:underline cursor-pointer"
+                  >
+                    Đặt về mặc định (123456)
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  required
+                  value={newPasswordInput}
+                  onChange={(e) => setNewPasswordInput(e.target.value)}
+                  placeholder="Nhập mật khẩu mới..."
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm font-mono focus:outline-none focus:border-emerald-600 focus:bg-white"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setUserToResetPassword(null)}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-xl cursor-pointer"
+                >
+                  Hủy bỏ
+                </button>
+                <button
+                  type="submit"
+                  disabled={isProcessing}
+                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-md shadow-emerald-600/25 cursor-pointer disabled:opacity-50"
+                >
+                  {isProcessing ? "Đang lưu..." : "Xác nhận đổi mật khẩu"}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

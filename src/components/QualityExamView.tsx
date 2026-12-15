@@ -56,8 +56,14 @@ const DIFF_BADGE: Record<string, string> = {
 };
 
 export const QualityExamView: React.FC = () => {
-  const { currentUser, algorithmProblems = [] } = useApp();
+  const { currentUser, allUsers = [], algorithmProblems = [] } = useApp();
   const isStaff = canViewAlgorithmSolution(currentUser);
+
+  const userById = useMemo(() => {
+    const map = new Map<string, (typeof allUsers)[number]>();
+    for (const u of allUsers) map.set(u.id, u);
+    return map;
+  }, [allUsers]);
 
   const bangAPool = useMemo(
     () => algorithmProblems.filter((p) => p.id.startsWith("ba-") || p.topic === BANG_A_BANK_NAME),
@@ -111,6 +117,18 @@ export const QualityExamView: React.FC = () => {
   const [notice, setNotice] = useState<string | null>(null);
   const autoSubmittedRef = useRef(false);
 
+  const [isRefreshingRanking, setIsRefreshingRanking] = useState(false);
+
+  const refreshSubmissions = async () => {
+    setIsRefreshingRanking(true);
+    try {
+      const sub = await QualityExamService.loadSubmissions();
+      setSubmissions(sub);
+    } finally {
+      setIsRefreshingRanking(false);
+    }
+  };
+
   useEffect(() => {
     let mounted = true;
     (async () => {
@@ -132,6 +150,22 @@ export const QualityExamView: React.FC = () => {
       mounted = false;
     };
   }, []);
+
+  // Reset in-progress exam state whenever the logged-in account changes
+  useEffect(() => {
+    setCodeMap({});
+    setResultMap({});
+    setExamStartedAt(0);
+    setRemainingSeconds(0);
+    setSampleOutput(null);
+    setCurrentProblemIdx(0);
+    autoSubmittedRef.current = false;
+    if (screen === "take") {
+      setActiveExam(null);
+      setScreen("list");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser?.id]);
 
   // Countdown timer during exam
   useEffect(() => {
@@ -355,14 +389,20 @@ export const QualityExamView: React.FC = () => {
         results: updatedResults,
       };
 
-      const nextSubs = await QualityExamService.submitExam(submission);
+      const { submissions: nextSubs, synced } = await QualityExamService.submitExam(submission);
       setSubmissions(nextSubs);
       setResultMap(updatedResults);
-      setNotice(
-        isTimeout
-          ? `Hết giờ! Hệ thống đã tự động nộp bài. Điểm của bạn: ${totalScore}/100.`
-          : `Đã nộp bài thành công! Tổng điểm: ${totalScore}/100 (${solvedCount}/${totalProblems} bài đạt 100%).`
-      );
+      if (!synced) {
+        setNotice(
+          `Đã chấm bài (${totalScore}/100) nhưng chưa đồng bộ được lên máy chủ. Vui lòng kiểm tra kết nối mạng và nộp lại nếu cần.`
+        );
+      } else {
+        setNotice(
+          isTimeout
+            ? `Hết giờ! Hệ thống đã tự động nộp bài. Điểm của bạn: ${totalScore}/100.`
+            : `Đã nộp bài thành công cho tài khoản ${currentUser.fullName} (@${currentUser.username})! Tổng điểm: ${totalScore}/100 (${solvedCount}/${totalProblems} bài đạt 100%).`
+        );
+      }
       setScreen("ranking");
     } finally {
       setIsSubmittingAll(false);
@@ -651,6 +691,7 @@ export const QualityExamView: React.FC = () => {
                           onClick={() => {
                             setActiveExam(exam);
                             setScreen("ranking");
+                            void refreshSubmissions();
                           }}
                           className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 cursor-pointer"
                         >
@@ -1126,14 +1167,25 @@ export const QualityExamView: React.FC = () => {
                   {activeExam.problemIds.length} bài • {activeExam.durationMinutes} phút • {activeRanking.length} thí sinh đã nộp bài
                 </p>
               </div>
-              {!isStaff && activeExam.status === "open" && (
+              <div className="flex items-center gap-2">
                 <button
-                  onClick={() => handleStartExam(activeExam)}
-                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer"
+                  type="button"
+                  onClick={() => void refreshSubmissions()}
+                  disabled={isRefreshingRanking}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-bold cursor-pointer disabled:opacity-50"
                 >
-                  Làm lại bài thi
+                  <RefreshCw className={`h-3.5 w-3.5 ${isRefreshingRanking ? "animate-spin" : ""}`} />
+                  <span>Làm mới</span>
                 </button>
-              )}
+                {!isStaff && activeExam.status === "open" && (
+                  <button
+                    onClick={() => handleStartExam(activeExam)}
+                    className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer"
+                  >
+                    Làm lại bài thi
+                  </button>
+                )}
+              </div>
             </div>
 
             {activeRanking.length === 0 ? (
@@ -1160,18 +1212,29 @@ export const QualityExamView: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {activeRanking.map((row) => (
+                    {activeRanking.map((row) => {
+                      const liveUser = userById.get(row.userId);
+                      const displayName = liveUser?.fullName || row.fullName;
+                      const displayUsername = liveUser?.username || row.username;
+                      const displayAvatar = liveUser?.avatar || row.avatar;
+                      const displayGrade = liveUser?.grade || row.grade;
+                      return (
                       <tr key={row.id} className={row.userId === currentUser?.id ? "bg-indigo-50/50" : "hover:bg-slate-50"}>
                         <td className="px-4 py-3 font-black text-slate-800">
                           {row.rank === 1 ? "🥇 1" : row.rank === 2 ? "🥈 2" : row.rank === 3 ? "🥉 3" : row.rank}
                         </td>
                         <td className="px-4 py-3 font-bold text-slate-900">
                           <div className="flex items-center gap-2">
-                            <img src={row.avatar} alt={row.fullName} className="h-6 w-6 rounded-full bg-slate-100" />
-                            <span>{row.fullName}</span>
+                            <img src={displayAvatar} alt={displayName} className="h-6 w-6 rounded-full bg-slate-100 shrink-0" />
+                            <div>
+                              <div>{displayName}</div>
+                              {displayUsername && (
+                                <div className="text-[11px] font-normal text-slate-500">@{displayUsername}</div>
+                              )}
+                            </div>
                           </div>
                         </td>
-                        <td className="px-4 py-3 text-slate-600">{row.grade}</td>
+                        <td className="px-4 py-3 text-slate-600">{displayGrade}</td>
                         <td className="px-4 py-3 text-center font-black text-indigo-700">{row.totalScore}</td>
                         <td className="px-4 py-3 text-center font-semibold">
                           {row.solvedCount}/{row.totalProblems}
@@ -1210,7 +1273,8 @@ export const QualityExamView: React.FC = () => {
                           <div className="text-[11px] text-slate-500 mt-1 max-w-xs">{computeCapabilityTier(row.totalScore).summary}</div>
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

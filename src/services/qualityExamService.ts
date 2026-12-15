@@ -3,6 +3,7 @@ import type { QualityExam, QualityExamSubmission } from "../types";
 
 const EXAMS_KEY = "quality_exams:v1";
 const SUBS_KEY = "quality_exam_submissions:v1";
+const SUB_ROW_PREFIX = "quality_exam_sub:";
 const LOCAL_EXAMS_KEY = "pyedu_quality_exams_v1";
 const LOCAL_SUBS_KEY = "pyedu_quality_exam_submissions_v1";
 
@@ -40,23 +41,54 @@ async function readSupabaseList<T>(key: string): Promise<T[] | null> {
   }
 }
 
-async function writeSupabaseList<T>(key: string, items: T[]): Promise<void> {
+async function readSupabaseSubmissionRows(): Promise<QualityExamSubmission[]> {
   const supabase = getSupabase();
-  if (!supabase) return;
+  if (!supabase) return [];
   try {
-    await supabase.from("app_settings").upsert(
-      { key, value: JSON.stringify(items), updated_at: new Date().toISOString() },
-      { onConflict: "key" }
-    );
+    const { data, error } = await supabase
+      .from("app_settings")
+      .select("key,value")
+      .like("key", `${SUB_ROW_PREFIX}%`);
+    if (error || !Array.isArray(data)) return [];
+    const items: QualityExamSubmission[] = [];
+    for (const row of data) {
+      if (!row?.value) continue;
+      try {
+        const parsed = JSON.parse(String(row.value));
+        if (parsed && typeof parsed.id === "string" && typeof parsed.examId === "string" && typeof parsed.userId === "string") {
+          items.push(parsed as QualityExamSubmission);
+        }
+      } catch {}
+    }
+    return items;
   } catch {
-    // Fallback an toàn: dữ liệu vẫn được lưu ở localStorage
+    return [];
   }
 }
 
-function mergeById<T extends { id: string }>(a: T[], b: T[]): T[] {
+async function writeSupabaseValue(key: string, value: unknown): Promise<boolean> {
+  const supabase = getSupabase();
+  if (!supabase) return false;
+  try {
+    const { error } = await supabase.from("app_settings").upsert(
+      { key, value: JSON.stringify(value), updated_at: new Date().toISOString() },
+      { onConflict: "key" }
+    );
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+function mergeById<T extends { id: string }>(...lists: T[][]): T[] {
   const map = new Map<string, T>();
-  for (const item of a) map.set(item.id, item);
-  for (const item of b) map.set(item.id, item);
+  for (const list of lists) {
+    for (const item of list) {
+      if (item && typeof item.id === "string") {
+        map.set(item.id, item);
+      }
+    }
+  }
   return Array.from(map.values());
 }
 
@@ -72,7 +104,7 @@ export const QualityExamService = {
 
   async saveExams(exams: QualityExam[]): Promise<void> {
     writeLocal(LOCAL_EXAMS_KEY, exams);
-    await writeSupabaseList(EXAMS_KEY, exams);
+    await writeSupabaseValue(EXAMS_KEY, exams);
   },
 
   async createExam(exam: QualityExam): Promise<QualityExam[]> {
@@ -111,18 +143,28 @@ export const QualityExamService = {
 
   async loadSubmissions(): Promise<QualityExamSubmission[]> {
     const local = readLocal<QualityExamSubmission>(LOCAL_SUBS_KEY);
-    const remote = await readSupabaseList<QualityExamSubmission>(SUBS_KEY);
-    const merged = remote ? mergeById(local, remote) : local;
+    const [legacyRemote, individualRows] = await Promise.all([
+      readSupabaseList<QualityExamSubmission>(SUBS_KEY),
+      readSupabaseSubmissionRows(),
+    ]);
+    const merged = mergeById(local, legacyRemote || [], individualRows);
     merged.sort((a, b) => (b.submittedAt || "").localeCompare(a.submittedAt || ""));
     writeLocal(LOCAL_SUBS_KEY, merged);
     return merged;
   },
 
-  async submitExam(sub: QualityExamSubmission): Promise<QualityExamSubmission[]> {
-    const current = await this.loadSubmissions();
-    const next = [sub, ...current.filter((s) => s.id !== sub.id)];
-    writeLocal(LOCAL_SUBS_KEY, next);
-    await writeSupabaseList(SUBS_KEY, next);
-    return next;
+  async submitExam(
+    sub: QualityExamSubmission
+  ): Promise<{ submissions: QualityExamSubmission[]; synced: boolean }> {
+    // Save immediately to localStorage backup
+    const localBefore = readLocal<QualityExamSubmission>(LOCAL_SUBS_KEY);
+    writeLocal(LOCAL_SUBS_KEY, [sub, ...localBefore.filter((s) => s.id !== sub.id)]);
+
+    // Write each submission under its own unique row key so concurrent students never overwrite each other
+    const synced = await writeSupabaseValue(`${SUB_ROW_PREFIX}${sub.id}`, sub);
+
+    // Refresh merged list from both legacy array and per-submission rows
+    const submissions = await this.loadSubmissions();
+    return { submissions, synced };
   },
 };

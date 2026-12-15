@@ -20,6 +20,7 @@ import {
 } from "../utils/qualityExam";
 import { BANG_A_BANK_NAME } from "../data/problems/bangAProblems";
 import { CodeEditor } from "./CodeEditor";
+import { M1ExamView } from "./M1ExamView";
 import { RichInline, RichText } from "./RichText";
 import {
   ArrowLeft,
@@ -79,6 +80,7 @@ export const QualityExamView: React.FC = () => {
   const [exams, setExams] = useState<QualityExam[]>([]);
   const [submissions, setSubmissions] = useState<QualityExamSubmission[]>([]);
   const [loading, setLoading] = useState(true);
+  const [examTrack, setExamTrack] = useState<"bang_a" | "m1">("bang_a");
   const [screen, setScreen] = useState<"list" | "create" | "take" | "ranking" | "manage">("list");
 
   // Active exam state for ranking / taking / managing
@@ -521,6 +523,10 @@ export const QualityExamView: React.FC = () => {
     });
   }, [bangAPool, manageProblemIds, swapDiff, swapSearch]);
 
+  if (examTrack === "m1") {
+    return <M1ExamView onSwitchToBangA={() => setExamTrack("bang_a")} />;
+  }
+
   return (
     <div className="flex-1 flex flex-col overflow-hidden bg-slate-50 text-slate-800">
       {/* Header */}
@@ -545,7 +551,25 @@ export const QualityExamView: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {screen === "list" && (
+              <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setExamTrack("bang_a")}
+                  className="px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-indigo-700 shadow-xs cursor-pointer"
+                >
+                  Bảng A (Python)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setExamTrack("m1")}
+                  className="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 cursor-pointer"
+                >
+                  Bảng M1 (Tư duy)
+                </button>
+              </div>
+            )}
             {screen !== "list" && screen !== "take" && (
               <button
                 onClick={() => setScreen("list")}

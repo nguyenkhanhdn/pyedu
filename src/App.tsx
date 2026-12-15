@@ -9,6 +9,7 @@ import { Navbar } from "./components/Navbar";
 import { LearnView } from "./components/LearnView";
 import { ReviewView } from "./components/ReviewView";
 import { AlgorithmView } from "./components/AlgorithmView";
+import { QualityExamView } from "./components/QualityExamView";
 import { LeaderboardView } from "./components/LeaderboardView";
 import { StudyGroupsView } from "./components/StudyGroupsView";
 import { ChatView } from "./components/ChatView";
@@ -57,6 +58,7 @@ function AppContent() {
         {activeTab === "algorithms" && (
           <AlgorithmView onOpenAiWithContext={handleOpenAiWithContext} />
         )}
+        {activeTab === "quality_exam" && <QualityExamView />}
         {activeTab === "class" && currentUser.role === "teacher" && <ClassProgressView />}
         {activeTab === "review" && <ReviewView />}
         {activeTab === "leaderboard" && <LeaderboardView />}

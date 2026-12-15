@@ -150,8 +150,8 @@ interface AppContextType {
   openClassChat: (grade?: string) => void;
 
   // Active View Tab
-  activeTab: 'learn' | 'algorithms' | 'leaderboard' | 'groups' | 'chat' | 'notes' | 'handbook' | 'profile' | 'admin' | 'class' | 'review';
-  setActiveTab: (tab: 'learn' | 'algorithms' | 'leaderboard' | 'groups' | 'chat' | 'notes' | 'handbook' | 'profile' | 'admin' | 'class' | 'review') => void;
+  activeTab: 'learn' | 'algorithms' | 'quality_exam' | 'leaderboard' | 'groups' | 'chat' | 'notes' | 'handbook' | 'profile' | 'admin' | 'class' | 'review';
+  setActiveTab: (tab: 'learn' | 'algorithms' | 'quality_exam' | 'leaderboard' | 'groups' | 'chat' | 'notes' | 'handbook' | 'profile' | 'admin' | 'class' | 'review') => void;
   adminSection: 'users' | 'stats' | 'curriculum' | 'algorithms';
   setAdminSection: (sec: 'users' | 'stats' | 'curriculum' | 'algorithms') => void;
 }
@@ -176,7 +176,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [allUsers, setAllUsers] = useState<User[]>([]);
   const [teacherMode, setTeacherMode] = useState<boolean>(false);
-  const [activeTab, setActiveTab] = useState<'learn' | 'algorithms' | 'leaderboard' | 'groups' | 'chat' | 'notes' | 'handbook' | 'profile' | 'admin' | 'class' | 'review'>(() => {
+  const [activeTab, setActiveTab] = useState<'learn' | 'algorithms' | 'quality_exam' | 'leaderboard' | 'groups' | 'chat' | 'notes' | 'handbook' | 'profile' | 'admin' | 'class' | 'review'>(() => {
     try {
       const saved = localStorage.getItem("pyedu_current_user");
       if (saved) {

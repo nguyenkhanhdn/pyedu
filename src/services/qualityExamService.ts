@@ -1,0 +1,115 @@
+import { getSupabase } from "../lib/supabase";
+import type { QualityExam, QualityExamSubmission } from "../types";
+
+const EXAMS_KEY = "quality_exams:v1";
+const SUBS_KEY = "quality_exam_submissions:v1";
+const LOCAL_EXAMS_KEY = "pyedu_quality_exams_v1";
+const LOCAL_SUBS_KEY = "pyedu_quality_exam_submissions_v1";
+
+function readLocal<T>(key: string): T[] {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocal<T>(key: string, items: T[]): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(items));
+  } catch {}
+}
+
+async function readSupabaseList<T>(key: string): Promise<T[] | null> {
+  const supabase = getSupabase();
+  if (!supabase) return null;
+  try {
+    const { data, error } = await supabase
+      .from("app_settings")
+      .select("value")
+      .eq("key", key)
+      .maybeSingle();
+    if (error || !data?.value) return null;
+    const parsed = JSON.parse(String(data.value));
+    return Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeSupabaseList<T>(key: string, items: T[]): Promise<void> {
+  const supabase = getSupabase();
+  if (!supabase) return;
+  try {
+    await supabase.from("app_settings").upsert(
+      { key, value: JSON.stringify(items), updated_at: new Date().toISOString() },
+      { onConflict: "key" }
+    );
+  } catch {
+    // Fallback an toàn: dữ liệu vẫn được lưu ở localStorage
+  }
+}
+
+function mergeById<T extends { id: string }>(a: T[], b: T[]): T[] {
+  const map = new Map<string, T>();
+  for (const item of a) map.set(item.id, item);
+  for (const item of b) map.set(item.id, item);
+  return Array.from(map.values());
+}
+
+export const QualityExamService = {
+  async loadExams(): Promise<QualityExam[]> {
+    const local = readLocal<QualityExam>(LOCAL_EXAMS_KEY);
+    const remote = await readSupabaseList<QualityExam>(EXAMS_KEY);
+    const merged = remote ? mergeById(local, remote) : local;
+    merged.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+    writeLocal(LOCAL_EXAMS_KEY, merged);
+    return merged;
+  },
+
+  async saveExams(exams: QualityExam[]): Promise<void> {
+    writeLocal(LOCAL_EXAMS_KEY, exams);
+    await writeSupabaseList(EXAMS_KEY, exams);
+  },
+
+  async createExam(exam: QualityExam): Promise<QualityExam[]> {
+    const current = await this.loadExams();
+    const next = [exam, ...current.filter((e) => e.id !== exam.id)];
+    await this.saveExams(next);
+    return next;
+  },
+
+  async updateExamStatus(examId: string, status: "open" | "closed"): Promise<QualityExam[]> {
+    const current = await this.loadExams();
+    const next = current.map((e) => (e.id === examId ? { ...e, status } : e));
+    await this.saveExams(next);
+    return next;
+  },
+
+  async deleteExam(examId: string): Promise<QualityExam[]> {
+    const current = await this.loadExams();
+    const next = current.filter((e) => e.id !== examId);
+    await this.saveExams(next);
+    return next;
+  },
+
+  async loadSubmissions(): Promise<QualityExamSubmission[]> {
+    const local = readLocal<QualityExamSubmission>(LOCAL_SUBS_KEY);
+    const remote = await readSupabaseList<QualityExamSubmission>(SUBS_KEY);
+    const merged = remote ? mergeById(local, remote) : local;
+    merged.sort((a, b) => (b.submittedAt || "").localeCompare(a.submittedAt || ""));
+    writeLocal(LOCAL_SUBS_KEY, merged);
+    return merged;
+  },
+
+  async submitExam(sub: QualityExamSubmission): Promise<QualityExamSubmission[]> {
+    const current = await this.loadSubmissions();
+    const next = [sub, ...current.filter((s) => s.id !== sub.id)];
+    writeLocal(LOCAL_SUBS_KEY, next);
+    await writeSupabaseList(SUBS_KEY, next);
+    return next;
+  },
+};

@@ -68,6 +68,14 @@ export const ALGO_TREE: AlgoNode[] = [
     ]
   },
   {
+    id: "g-bang-a", label: "Đề thi Bảng A", hint: "Ngân hàng đề Tin học trẻ & LQDOJ (dễ → khó)",
+    children: [
+      { id: "ba-easy", label: "Dễ / Cơ bản" },
+      { id: "ba-medium", label: "Trung bình" },
+      { id: "ba-hard", label: "Khó / Nâng cao" }
+    ]
+  },
+  {
     id: "g-mix", label: "Đề tổng hợp", hint: "Tin học trẻ, HSG",
     children: [
       { id: "m-pri", label: "Tiểu học (Khối 3–5)" },
@@ -87,6 +95,11 @@ export const OTHER_NODE: AlgoNode = { id: "other", label: "Khác" };
 
 /** Nút lá của từng bài (theo chủ đề, thẻ và mã bài). */
 export const classifyProblem = (p: AlgorithmProblem): string => {
+  if (p.id.startsWith("ba-") || p.topic === "Đề thi Bảng A") {
+    if (p.difficulty === "Dễ") return "ba-easy";
+    if (p.difficulty === "Trung bình") return "ba-medium";
+    return "ba-hard";
+  }
   const m = (p.topic || "").match(/Chủ đề\s*(\d+)/);
   const tags = (p.tags || []).join(" | ").toLowerCase();
   const hasTag = (...keys: string[]) => keys.some((k) => tags.includes(k.toLowerCase()));

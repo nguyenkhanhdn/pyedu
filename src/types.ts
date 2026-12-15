@@ -324,3 +324,53 @@ export interface ChatRoomSummary {
   unreadCount: number;
 }
 
+export interface QualityExam {
+  id: string;
+  title: string;
+  description: string;
+  durationMinutes: number; // thường 60 - 90 phút
+  problemIds: string[]; // 4 - 5 bài từ ngân hàng Đề thi Bảng A
+  selectionMode: "random" | "manual";
+  status: "open" | "closed";
+  createdBy: string;
+  createdByName: string;
+  createdAt: string;
+}
+
+export interface QualityExamProblemResult {
+  problemId: string;
+  code: string;
+  score: number; // 0 - 100
+  passedTests: number;
+  totalTests: number;
+  passed: boolean;
+  runtimeMs: number;
+}
+
+export interface QualityExamSubmission {
+  id: string;
+  examId: string;
+  userId: string;
+  fullName: string;
+  username: string;
+  avatar: string;
+  grade: string;
+  startedAt: string;
+  submittedAt: string;
+  elapsedSeconds: number;
+  totalScore: number; // 0 - 100 (trung bình điểm các bài)
+  solvedCount: number;
+  totalProblems: number;
+  results: Record<string, QualityExamProblemResult>;
+}
+
+export interface QualityCapabilityTier {
+  label: "Xuất sắc" | "Giỏi" | "Khá" | "Trung bình" | "Cần cố gắng";
+  badgeClass: string;
+  summary: string;
+}
+
+export interface QualityExamRankingRow extends QualityExamSubmission {
+  rank: number;
+  tier: QualityCapabilityTier;
+}

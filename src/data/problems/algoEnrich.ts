@@ -26,7 +26,7 @@ export const enrichAlgorithmProblems = (problems: AlgorithmProblem[]): Algorithm
       hints: (p.hints || []).map((h) => polishText(h, { level: "hint" })),
       sampleCases: p.sampleCases.map((s) => ({ ...s, explanation: polishText(s.explanation) })),
       solutionExplanation: polishText(o.solutionExplanation ?? p.solutionExplanation, { level: "hint" }),
-      sampleSolution: ALGO_SAMPLE_SOLUTIONS[p.id],
+      sampleSolution: ALGO_SAMPLE_SOLUTIONS[p.id] ?? p.sampleSolution,
       starterCode: ALGO_STARTER_OVERRIDES[p.id] ?? p.starterCode,
       testCases: fixes ? p.testCases.map((t, i) => (fixes[i] !== undefined ? { ...t, input: fixes[i] } : t)) : p.testCases
     };

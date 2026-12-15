@@ -1,9 +1,11 @@
 import { AlgorithmProblem, AlgorithmLeaderboardEntry } from "../types";
 import { ALL_TOPIC_PROBLEMS } from "./problems";
+import { BANG_A_PROBLEMS } from "./problems/bangAProblems";
 import { enrichAlgorithmProblems } from "./problems/algoEnrich";
 
 export const RAW_ALGORITHM_PROBLEMS: AlgorithmProblem[] = [
   ...ALL_TOPIC_PROBLEMS,
+  ...BANG_A_PROBLEMS,
   // ==========================================
   // CẤP ĐỘ 1: TIỂU HỌC (KHỐI 3 - 5 & BẢNG A TIN HỌC TRẺ)
   // ==========================================

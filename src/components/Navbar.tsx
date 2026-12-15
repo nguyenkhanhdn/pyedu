@@ -16,7 +16,8 @@ import {
   Layers,
   ExternalLink,
   GraduationCap,
-  MessageCircle
+  MessageCircle,
+  ClipboardCheck
 } from "lucide-react";
 
 interface NavbarProps {
@@ -166,6 +167,16 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth, onToggleAi, onOpenSu
                 <Target className="h-4 w-4 text-rose-500" />
                 <span>Ngân Hàng Thuật Toán</span>
               </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("quality_exam")}
+                className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-bold cursor-pointer ${
+                  activeTab === "quality_exam" ? "bg-purple-700 text-white" : "text-slate-600 hover:bg-purple-50"
+                }`}
+              >
+                <ClipboardCheck className="h-4 w-4 text-emerald-500" />
+                <span>Khảo sát</span>
+              </button>
               <button type="button" onClick={() => setActiveTab("review")} className={`px-3 py-2 rounded-xl text-sm font-bold ${activeTab === "review" ? "bg-purple-700 text-white" : "text-slate-600 hover:bg-purple-50"}`}>Ôn tập</button>
               <button
                 type="button"
@@ -214,6 +225,21 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth, onToggleAi, onOpenSu
               >
                 <Target className="h-4 w-4 text-emerald-500" />
                 <span className="hidden xl:inline">Giải đề</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab("quality_exam")}
+                title="Khảo sát chất lượng"
+                aria-label="Khảo sát chất lượng"
+                className={`flex items-center gap-2 px-2.5 xl:px-3 py-2 rounded-lg text-sm font-semibold transition-all cursor-pointer ${
+                  activeTab === "quality_exam"
+                    ? "bg-indigo-600 text-white shadow-sm shadow-indigo-600/30"
+                    : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+                }`}
+              >
+                <ClipboardCheck className={`h-4 w-4 ${activeTab === "quality_exam" ? "text-white" : "text-blue-600"}`} />
+                <span className="hidden xl:inline">Khảo sát</span>
               </button>
 
               <button type="button" onClick={() => setActiveTab("review")} title="Ôn tập" aria-label="Ôn tập"
@@ -561,6 +587,14 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth, onToggleAi, onOpenSu
                 }`}
               >
                 Giải Đề 🎯
+              </button>
+              <button
+                onClick={() => setActiveTab("quality_exam")}
+                className={`px-3 py-1.5 rounded-lg text-xs whitespace-nowrap font-medium ${
+                  activeTab === "quality_exam" ? "bg-indigo-600 text-white" : "text-slate-600 hover:bg-slate-100"
+                }`}
+              >
+                Khảo Sát
               </button>
               <button type="button" onClick={() => setActiveTab("review")} title="Ôn tập" aria-label="Ôn tập"
                 className={`flex items-center gap-2 px-2.5 xl:px-3 py-2 rounded-lg text-sm font-semibold whitespace-nowrap ${activeTab === "review" ? "bg-indigo-600 text-white" : "text-slate-600 hover:bg-slate-100"}`}>

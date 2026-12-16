@@ -18,6 +18,12 @@ import {
   MIN_EXAM_PROBLEMS,
   pickRandomBangAProblems,
 } from "../utils/qualityExam";
+import {
+  BANG_A_SERIES_ID,
+  buildAggregateRanking,
+  generateBangASeriesExams,
+  sortExamsByRound,
+} from "../utils/bangASeries";
 import { BANG_A_BANK_NAME } from "../data/problems/bangAProblems";
 import { CodeEditor } from "./CodeEditor";
 import { M1ExamView } from "./M1ExamView";
@@ -81,7 +87,9 @@ export const QualityExamView: React.FC = () => {
   const [submissions, setSubmissions] = useState<QualityExamSubmission[]>([]);
   const [loading, setLoading] = useState(true);
   const [examTrack, setExamTrack] = useState<"bang_a" | "m1">("bang_a");
-  const [screen, setScreen] = useState<"list" | "create" | "take" | "ranking" | "manage">("list");
+  const [phaseFilter, setPhaseFilter] = useState<"all" | "Khởi động" | "Tăng tốc" | "Về đích" | "custom">("all");
+  const [isSyncingSeries, setIsSyncingSeries] = useState(false);
+  const [screen, setScreen] = useState<"list" | "create" | "take" | "ranking" | "manage" | "aggregate">("list");
 
   // Active exam state for ranking / taking / managing
   const [activeExam, setActiveExam] = useState<QualityExam | null>(null);
@@ -420,6 +428,89 @@ export const QualityExamView: React.FC = () => {
     });
   }, [bangAPool, pickerDiff, pickerSearch]);
 
+  const presetRounds = useMemo(
+    () => generateBangASeriesExams(bangAPool),
+    [bangAPool]
+  );
+
+  // Merge saved exams with 14 preset Bảng A rounds (saved teacher edits always take precedence)
+  const mergedExams = useMemo(() => {
+    const byId = new Map<string, QualityExam>();
+    for (const r of presetRounds) byId.set(r.id, r);
+    for (const e of exams) byId.set(e.id, e);
+    return sortExamsByRound(Array.from(byId.values()));
+  }, [presetRounds, exams]);
+
+  const seriesExams = useMemo(
+    () => sortExamsByRound(mergedExams.filter((e) => e.seriesId === BANG_A_SERIES_ID || typeof e.roundNumber === "number")),
+    [mergedExams]
+  );
+
+  const missingPresetCount = useMemo(() => {
+    const savedIds = new Set(exams.map((e) => e.id));
+    return presetRounds.filter((r) => !savedIds.has(r.id)).length;
+  }, [presetRounds, exams]);
+
+  const handleSyncPresetSeries = async () => {
+    if (isSyncingSeries || presetRounds.length === 0) return;
+    setIsSyncingSeries(true);
+    try {
+      const savedIds = new Set(exams.map((e) => e.id));
+      const toAdd = presetRounds.filter((r) => !savedIds.has(r.id));
+      const next = [...exams, ...toAdd];
+      await QualityExamService.saveExams(next);
+      setExams(next);
+      setNotice(
+        toAdd.length > 0
+          ? `Đã đồng bộ thêm ${toAdd.length} đợt khảo sát chuẩn (tổng ${seriesExams.length} đợt, phủ kín ${bangAPool.length} bài Bảng A).`
+          : `Tất cả ${presetRounds.length} đợt khảo sát chuẩn đã được đồng bộ.`
+      );
+    } finally {
+      setIsSyncingSeries(false);
+    }
+  };
+
+  const completedRoundIds = useMemo(() => {
+    const set = new Set<string>();
+    if (!currentUser) return set;
+    for (const sub of submissions) {
+      if (sub.userId === currentUser.id) set.add(sub.examId);
+    }
+    return set;
+  }, [submissions, currentUser]);
+
+  const isRoundUnlockedForCurrentUser = (exam: QualityExam): boolean => {
+    if (isStaff) return true;
+    if (exam.seriesId !== BANG_A_SERIES_ID || !exam.roundNumber || exam.roundNumber <= 1) return true;
+    const idx = seriesExams.findIndex((e) => e.id === exam.id);
+    if (idx <= 0) return true;
+    const prev = seriesExams[idx - 1];
+    return completedRoundIds.has(prev.id);
+  };
+
+  const nextRecommendedRound = useMemo(
+    () => seriesExams.find((e) => !completedRoundIds.has(e.id) && e.status === "open") || null,
+    [seriesExams, completedRoundIds]
+  );
+
+  const filteredListExams = useMemo(() => {
+    if (phaseFilter === "all") return mergedExams;
+    if (phaseFilter === "custom") {
+      return mergedExams.filter((e) => e.seriesId !== BANG_A_SERIES_ID && typeof e.roundNumber !== "number");
+    }
+    return mergedExams.filter((e) => e.phaseLabel === phaseFilter);
+  }, [mergedExams, phaseFilter]);
+
+  const aggregateRanking = useMemo(
+    () => buildAggregateRanking(seriesExams, submissions),
+    [seriesExams, submissions]
+  );
+
+  const myAggregateRow = useMemo(() => {
+    if (!currentUser) return null;
+    return aggregateRanking.find((r) => r.userId === currentUser.id) || null;
+  }, [aggregateRanking, currentUser]);
+
   const activeRanking = useMemo(() => {
     if (!activeExam) return [];
     return buildExamRanking(activeExam, submissions);
@@ -553,22 +644,35 @@ export const QualityExamView: React.FC = () => {
 
           <div className="flex flex-wrap items-center gap-2">
             {screen === "list" && (
-              <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 border border-slate-200">
+              <>
+                <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 border border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => setExamTrack("bang_a")}
+                    className="px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-indigo-700 shadow-xs cursor-pointer"
+                  >
+                    Bảng A (Python)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setExamTrack("m1")}
+                    className="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 cursor-pointer"
+                  >
+                    Bảng M1 (Tư duy)
+                  </button>
+                </div>
                 <button
                   type="button"
-                  onClick={() => setExamTrack("bang_a")}
-                  className="px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-indigo-700 shadow-xs cursor-pointer"
+                  onClick={() => {
+                    setScreen("aggregate");
+                    void refreshSubmissions();
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 cursor-pointer"
                 >
-                  Bảng A (Python)
+                  <Trophy className="h-3.5 w-3.5" />
+                  <span>BXH Tổng hợp</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setExamTrack("m1")}
-                  className="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 cursor-pointer"
-                >
-                  Bảng M1 (Tư duy)
-                </button>
-              </div>
+              </>
             )}
             {screen !== "list" && screen !== "take" && (
               <button
@@ -579,13 +683,24 @@ export const QualityExamView: React.FC = () => {
                 <span>Danh sách kỳ thi</span>
               </button>
             )}
+            {screen === "list" && isStaff && missingPresetCount > 0 && (
+              <button
+                type="button"
+                onClick={() => void handleSyncPresetSeries()}
+                disabled={isSyncingSeries}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${isSyncingSeries ? "animate-spin" : ""}`} />
+                <span>Lưu {missingPresetCount} đợt chuẩn</span>
+              </button>
+            )}
             {screen === "list" && isStaff && (
               <button
                 onClick={handleOpenCreate}
                 className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm cursor-pointer"
               >
                 <Plus className="h-4 w-4" />
-                <span>Tạo kỳ khảo sát mới</span>
+                <span>Tạo đợt tùy chỉnh</span>
               </button>
             )}
           </div>
@@ -608,51 +723,162 @@ export const QualityExamView: React.FC = () => {
         {/* SCREEN 1: EXAM LIST */}
         {screen === "list" && (
           <div className="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
+            {/* Lộ trình & phân bổ 14 đợt khảo sát Bảng A (68 bài) */}
+            <div className="bg-white rounded-3xl border border-slate-200 p-5 shadow-xs space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm sm:text-base font-black text-slate-900">
+                    Lộ trình {seriesExams.length} đợt khảo sát chuẩn Bảng A ({bangAPool.length} bài — 0 trùng lặp)
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    24 Dễ · 26 Trung bình · 18 Khó. Học sinh thực hiện lần lượt từng đợt; hệ thống tự động cộng dồn điểm để xếp hạng tổng hợp.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setScreen("aggregate");
+                    void refreshSubmissions();
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-bold cursor-pointer"
+                >
+                  <Award className="h-4 w-4 text-amber-600" />
+                  <span>Xem BXH Tổng hợp ({aggregateRanking.length} thí sinh)</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200">
+                  <div className="font-black text-emerald-900">Giai đoạn 1 · Khởi động (Đợt 1–4)</div>
+                  <div className="text-emerald-800/90 mt-1">4 đợt × 5 bài = 20 bài · 60 phút/đợt</div>
+                  <div className="text-[11px] text-emerald-700 mt-0.5">Phân bổ: 3 Dễ + 2 Trung bình / đợt</div>
+                </div>
+                <div className="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200">
+                  <div className="font-black text-indigo-900">Giai đoạn 2 · Tăng tốc (Đợt 5–10)</div>
+                  <div className="text-indigo-800/90 mt-1">6 đợt × 5 bài = 30 bài · 75 phút/đợt</div>
+                  <div className="text-[11px] text-indigo-700 mt-0.5">Phân bổ: 2 Dễ + 2 Trung bình + 1 Khó / đợt</div>
+                </div>
+                <div className="p-3.5 rounded-2xl bg-rose-50/70 border border-rose-200">
+                  <div className="font-black text-rose-900">Giai đoạn 3 · Về đích (Đợt 11–14)</div>
+                  <div className="text-rose-800/90 mt-1">2 đợt × 5 bài + 2 đợt × 4 bài = 18 bài · 90 phút/đợt</div>
+                  <div className="text-[11px] text-rose-700 mt-0.5">Phân bổ: 1–2 Trung bình + 3 Khó / đợt</div>
+                </div>
+              </div>
+
+              {!isStaff && currentUser && (
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 text-xs">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="font-bold text-slate-800">
+                      Tiến độ của bạn: {completedRoundIds.size}/{seriesExams.length} đợt
+                    </span>
+                    <span className="font-bold text-indigo-700">
+                      Tổng điểm tích lũy: {myAggregateRow?.totalAggregateScore ?? 0}/{seriesExams.length * 100}
+                    </span>
+                    {myAggregateRow && (
+                      <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${myAggregateRow.tier.badgeClass}`}>
+                        Hạng #{myAggregateRow.rank} · {myAggregateRow.tier.label}
+                      </span>
+                    )}
+                  </div>
+                  {nextRecommendedRound && (
+                    <button
+                      type="button"
+                      onClick={() => handleStartExam(nextRecommendedRound)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold cursor-pointer"
+                    >
+                      <Play className="h-3.5 w-3.5" />
+                      <span>Làm đợt tiếp theo (Đợt {nextRecommendedRound.roundNumber})</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Phase Filter */}
+            <div className="flex flex-wrap items-center gap-2">
+              {([
+                ["all", `Tất cả (${mergedExams.length})`],
+                ["Khởi động", "Khởi động (Đợt 1–4)"],
+                ["Tăng tốc", "Tăng tốc (Đợt 5–10)"],
+                ["Về đích", "Về đích (Đợt 11–14)"],
+                ["custom", "Đề tùy chỉnh"],
+              ] as const).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setPhaseFilter(key)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold border cursor-pointer transition-colors ${
+                    phaseFilter === key
+                      ? "bg-slate-900 text-white border-slate-900"
+                      : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
             {loading ? (
               <div className="p-10 text-center text-xs text-slate-500">Đang tải danh sách kỳ khảo sát...</div>
-            ) : exams.length === 0 ? (
+            ) : filteredListExams.length === 0 ? (
               <div className="p-12 text-center bg-white rounded-3xl border border-slate-200 space-y-3">
                 <ClipboardCheck className="h-12 w-12 text-slate-300 mx-auto" />
-                <h3 className="text-base font-bold text-slate-800">Chưa có kỳ khảo sát chất lượng nào</h3>
-                <p className="text-xs text-slate-500 max-w-md mx-auto">
-                  {isStaff
-                    ? 'Nhấn "Tạo kỳ khảo sát mới" để tạo đề thi gồm 4–5 bài từ ngân hàng Đề thi Bảng A (60–90 phút), học sinh làm bài sẽ được tự động chấm điểm và xếp hạng.'
-                    : "Khi giáo viên mở kỳ khảo sát chất lượng mới, bạn sẽ thấy bài thi tại đây để bắt đầu làm bài."}
-                </p>
+                <h3 className="text-base font-bold text-slate-800">Không có đợt khảo sát nào trong mục này</h3>
                 {isStaff && (
                   <button
                     onClick={handleOpenCreate}
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 cursor-pointer"
                   >
                     <Plus className="h-4 w-4" />
-                    <span>Tạo kỳ khảo sát đầu tiên</span>
+                    <span>Tạo đợt khảo sát mới</span>
                   </button>
                 )}
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {exams.map((exam) => {
+                {filteredListExams.map((exam) => {
                   const ranking = buildExamRanking(exam, submissions);
                   const myBest = myBestSubmission(exam.id);
-                  const canEnter = exam.status === "open";
+                  const unlocked = isRoundUnlockedForCurrentUser(exam);
+                  const canEnter = exam.status === "open" && unlocked;
+                  const isNext = nextRecommendedRound?.id === exam.id && !isStaff;
+                  const phaseBadgeClass =
+                    exam.phaseLabel === "Khởi động"
+                      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                      : exam.phaseLabel === "Tăng tốc"
+                      ? "bg-indigo-50 text-indigo-700 border-indigo-200"
+                      : exam.phaseLabel === "Về đích"
+                      ? "bg-rose-50 text-rose-700 border-rose-200"
+                      : "bg-slate-100 text-slate-600 border-slate-200";
                   return (
                     <div
                       key={exam.id}
-                      className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs flex flex-col justify-between gap-4"
+                      className={`bg-white rounded-2xl border p-5 shadow-xs flex flex-col justify-between gap-4 ${
+                        isNext ? "border-indigo-400 ring-2 ring-indigo-100" : "border-slate-200"
+                      }`}
                     >
                       <div className="space-y-3">
-                        <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="flex items-center gap-1.5">
+                            <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${phaseBadgeClass}`}>
+                              {exam.phaseLabel || (exam.selectionMode === "random" ? "Ngẫu nhiên" : "Tự chọn")}
+                            </span>
+                            {isNext && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-600 text-white">
+                                Tiếp theo
+                              </span>
+                            )}
+                          </div>
                           <span
-                            className={`px-2.5 py-0.5 rounded-full text-xs font-bold border ${
-                              exam.status === "open"
-                                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                                : "bg-slate-100 text-slate-600 border-slate-200"
+                            className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${
+                              exam.status !== "open"
+                                ? "bg-slate-100 text-slate-600 border-slate-200"
+                                : !unlocked
+                                ? "bg-amber-50 text-amber-700 border-amber-200"
+                                : "bg-emerald-50 text-emerald-700 border-emerald-200"
                             }`}
                           >
-                            {exam.status === "open" ? "Đang mở" : "Đã đóng"}
-                          </span>
-                          <span className="text-xs font-semibold text-slate-500">
-                            {exam.selectionMode === "random" ? "Chọn ngẫu nhiên" : "Tự chọn đề"}
+                            {exam.status !== "open" ? "Đã đóng" : !unlocked ? "Chưa mở khóa" : "Đang mở"}
                           </span>
                         </div>
 
@@ -692,14 +918,21 @@ export const QualityExamView: React.FC = () => {
                           <button
                             disabled={!canEnter}
                             onClick={() => handleStartExam(exam)}
-                            className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                            className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-colors ${
                               canEnter
-                                ? "bg-indigo-600 hover:bg-indigo-700 text-white"
+                                ? "bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer"
                                 : "bg-slate-100 text-slate-400 cursor-not-allowed"
                             }`}
+                            title={!unlocked ? `Hoàn thành Đợt ${(exam.roundNumber || 2) - 1} để mở khóa` : undefined}
                           >
-                            <Play className="h-3.5 w-3.5" />
-                            <span>{myBest ? "Làm lại" : "Bắt đầu làm bài"}</span>
+                            {!unlocked ? <Lock className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                            <span>
+                              {!unlocked
+                                ? `Xong Đợt ${(exam.roundNumber || 2) - 1}`
+                                : myBest
+                                ? "Làm lại"
+                                : "Bắt đầu làm bài"}
+                            </span>
                           </button>
                         )}
                         {isStaff && (
@@ -1500,6 +1733,127 @@ export const QualityExamView: React.FC = () => {
                 );
               })}
             </div>
+          </div>
+        )}
+        {/* SCREEN 6: AGGREGATE MULTI-ROUND LEADERBOARD */}
+        {screen === "aggregate" && (
+          <div className="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <h2 className="text-lg font-black text-slate-900 flex items-center gap-2">
+                  <Trophy className="h-5 w-5 text-amber-500" />
+                  Bảng Xếp Hạng Tổng Hợp — Chuỗi {seriesExams.length} đợt khảo sát Bảng A
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Tổng điểm tích lũy = cộng điểm cao nhất của từng đợt đã hoàn thành (tối đa {seriesExams.length * 100} điểm · {bangAPool.length} bài)
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void refreshSubmissions()}
+                disabled={isRefreshingRanking}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${isRefreshingRanking ? "animate-spin" : ""}`} />
+                <span>Làm mới</span>
+              </button>
+            </div>
+
+            {aggregateRanking.length === 0 ? (
+              <div className="p-10 text-center bg-white rounded-2xl border border-slate-200 text-xs text-slate-500">
+                Chưa có học sinh nào hoàn thành đợt khảo sát trong lộ trình Bảng A.
+              </div>
+            ) : (
+              <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto shadow-xs">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-50 text-slate-600 uppercase font-bold border-b border-slate-200">
+                    <tr>
+                      <th className="px-4 py-3">Hạng</th>
+                      <th className="px-4 py-3">Học sinh</th>
+                      <th className="px-3 py-3 text-center">Đã làm</th>
+                      <th className="px-3 py-3 text-center">Tổng điểm</th>
+                      <th className="px-3 py-3 text-center">Điểm TB</th>
+                      <th className="px-3 py-3 text-center">Tổng AC</th>
+                      <th className="px-3 py-3 text-center">Thời gian</th>
+                      <th className="px-3 py-3">Điểm từng đợt</th>
+                      <th className="px-4 py-3">Đánh giá năng lực</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {aggregateRanking.map((row) => {
+                      const liveUser = userById.get(row.userId);
+                      const displayName = liveUser?.fullName || row.fullName;
+                      const displayUsername = liveUser?.username || row.username;
+                      const displayAvatar = liveUser?.avatar || row.avatar;
+                      const displayGrade = liveUser?.grade || row.grade;
+                      return (
+                        <tr key={row.userId} className={row.userId === currentUser?.id ? "bg-indigo-50/50" : "hover:bg-slate-50"}>
+                          <td className="px-4 py-3 font-black text-slate-800 whitespace-nowrap">
+                            {row.rank === 1 ? "🥇 1" : row.rank === 2 ? "🥈 2" : row.rank === 3 ? "🥉 3" : row.rank}
+                          </td>
+                          <td className="px-4 py-3 font-bold text-slate-900">
+                            <div className="flex items-center gap-2">
+                              <img src={displayAvatar} alt={displayName} className="h-6 w-6 rounded-full bg-slate-100 shrink-0" />
+                              <div>
+                                <div className="whitespace-nowrap">{displayName}</div>
+                                <div className="text-[11px] font-normal text-slate-500 whitespace-nowrap">
+                                  @{displayUsername}{displayGrade ? ` · ${displayGrade}` : ""}
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-3 py-3 text-center font-bold tabular-nums whitespace-nowrap">
+                            {row.completedRounds}/{row.totalRounds}
+                          </td>
+                          <td className="px-3 py-3 text-center font-black text-indigo-700 tabular-nums">
+                            {row.totalAggregateScore}
+                          </td>
+                          <td className="px-3 py-3 text-center font-bold text-slate-700 tabular-nums">
+                            {row.avgScore}
+                          </td>
+                          <td className="px-3 py-3 text-center font-semibold tabular-nums whitespace-nowrap">
+                            {row.totalSolved}/{row.totalProblemsAttempted}
+                          </td>
+                          <td className="px-3 py-3 text-center font-mono text-slate-600 tabular-nums whitespace-nowrap">
+                            {formatDurationSeconds(row.totalElapsedSeconds)}
+                          </td>
+                          <td className="px-3 py-3">
+                            <div className="flex flex-wrap gap-1 min-w-[200px]">
+                              {seriesExams.map((ex, i) => {
+                                const rs = row.roundScores[ex.id];
+                                return (
+                                  <span
+                                    key={ex.id}
+                                    title={`${ex.title}: ${rs ? `${rs.score}/100 (${rs.solvedCount}/${rs.totalProblems} AC)` : "Chưa làm"}`}
+                                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold ${
+                                      !rs
+                                        ? "bg-slate-100 text-slate-400"
+                                        : rs.score >= 80
+                                        ? "bg-emerald-100 text-emerald-800"
+                                        : rs.score >= 50
+                                        ? "bg-amber-100 text-amber-800"
+                                        : "bg-rose-100 text-rose-800"
+                                    }`}
+                                  >
+                                    Đ{ex.roundNumber || i + 1}:{rs ? rs.score : "-"}
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3">
+                            <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border whitespace-nowrap ${row.tier.badgeClass}`}>
+                              {row.tier.label}
+                            </span>
+                            <div className="text-[11px] text-slate-500 mt-1 max-w-xs">{row.tier.summary}</div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
       </div>

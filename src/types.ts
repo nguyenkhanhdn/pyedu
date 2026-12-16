@@ -335,6 +335,27 @@ export interface QualityExam {
   createdBy: string;
   createdByName: string;
   createdAt: string;
+  seriesId?: string;
+  roundNumber?: number;
+  phaseLabel?: string;
+}
+
+export interface QualityExamAggregateRow {
+  userId: string;
+  fullName: string;
+  username: string;
+  avatar: string;
+  grade: string;
+  completedRounds: number;
+  totalRounds: number;
+  totalAggregateScore: number; // Tổng điểm các đợt đã hoàn thành (tối đa totalRounds * 100)
+  avgScore: number; // Điểm trung bình các đợt đã hoàn thành (0 - 100)
+  totalSolved: number;
+  totalProblemsAttempted: number;
+  totalElapsedSeconds: number;
+  roundScores: Record<string, { score: number; solvedCount: number; totalProblems: number }>;
+  rank: number;
+  tier: QualityCapabilityTier;
 }
 
 export interface QualityExamProblemResult {

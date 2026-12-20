@@ -1314,7 +1314,8 @@ export const ApiService = {
       try {
         const suProblems = await SupabaseService.getAlgorithmProblems();
         if (suProblems && suProblems.length > 0) {
-          return suProblems.map(problem => {
+          const remoteIds = new Set(suProblems.map(p => p.id));
+          const merged: AlgorithmProblem[] = suProblems.map(problem => {
             const fallback = ALGORITHM_PROBLEMS.find(p => p.id === problem.id);
             return {
               ...problem,
@@ -1322,6 +1323,10 @@ export const ApiService = {
               solutionExplanation: problem.solutionExplanation || fallback?.solutionExplanation,
             };
           });
+          for (const localProb of ALGORITHM_PROBLEMS) {
+            if (!remoteIds.has(localProb.id)) merged.push(localProb);
+          }
+          return merged;
         }
       } catch {}
     }
@@ -1330,7 +1335,8 @@ export const ApiService = {
 
   async recordAlgorithmSubmission(userId: string, submission: AlgorithmSubmission): Promise<void> {
     if (SupabaseService.isAvailable()) {
-      const saved = await SupabaseService.saveAlgorithmSubmission(userId, submission);
+      const fallbackProblem = ALGORITHM_PROBLEMS.find(p => p.id === submission.problemId);
+      const saved = await SupabaseService.saveAlgorithmSubmission(userId, submission, fallbackProblem);
       if (!saved) throw new Error("Bài đã chấm nhưng chưa đồng bộ được. Vui lòng nộp lại khi có mạng.");
     }
     LocalDataManager.saveAlgorithmSubmission({ ...submission, userId });

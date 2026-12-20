@@ -788,31 +788,45 @@ export class SupabaseService {
       }
 
       const subId = submission.id || `sub-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`;
+      const safeInt = (val: unknown) => {
+        const n = Number(val);
+        return Number.isFinite(n) ? Math.round(n) : 0;
+      };
+      const safeTimestamp = /^\d{4}-\d{2}-\d{2}T/.test(submission.timestamp || "")
+        ? submission.timestamp
+        : new Date().toISOString();
+
       const { error } = await supabase.from("submissions").upsert({
         id: subId,
         user_id: userId,
         lesson_id: submission.lessonId,
         practice_key: submission.practiceKey || submission.lessonId,
         code: submission.code ?? null,
-        passed: submission.passed,
-        score: submission.score,
-        total_tests: submission.totalTests,
-        passed_tests: submission.passedTests,
-        runtime_ms: submission.runtimeMs,
-        test_results: submission.testResults,
-        timestamp: submission.timestamp || new Date().toISOString(),
+        passed: Boolean(submission.passed),
+        score: safeInt(submission.score),
+        total_tests: safeInt(submission.totalTests),
+        passed_tests: safeInt(submission.passedTests),
+        runtime_ms: safeInt(submission.runtimeMs),
+        test_results: Array.isArray(submission.testResults) ? submission.testResults : [],
+        timestamp: safeTimestamp,
       }, { onConflict: "id" });
-      if (error) return false;
+      if (error) {
+        console.warn("Supabase recordSubmission failed:", error.code, error.message);
+        return false;
+      }
 
       if (completesLesson) {
         const { error: progressError } = await supabase.from("user_progress").upsert({
           user_id: userId,
           lesson_id: submission.lessonId,
           completed: true,
-          score: submission.score,
+          score: safeInt(submission.score),
           completed_at: new Date().toISOString(),
         }, { onConflict: "user_id,lesson_id" });
-        if (progressError) return false;
+        if (progressError) {
+          console.warn("Supabase recordSubmission user_progress failed:", progressError.code, progressError.message);
+          return false;
+        }
 
         if (!wasAlreadyCompleted && xpReward > 0) {
           const { data: userRow } = await supabase
@@ -883,30 +897,90 @@ export class SupabaseService {
     }
   }
 
-  public static async saveAlgorithmSubmission(
-    userId: string,
-    submission: AlgorithmSubmission
-  ): Promise<boolean> {
+  public static async upsertAlgorithmProblem(problem: AlgorithmProblem): Promise<boolean> {
     const supabase = getSupabase();
     if (!supabase) return false;
 
     try {
-      const { error } = await supabase.from("algorithm_submissions").upsert({
-        id: submission.id || `algo-sub-${Date.now()}`,
-        user_id: userId,
-        problem_id: submission.problemId,
-        problem_title: submission.problemTitle,
-        level: submission.level,
-        code: submission.code,
-        score: submission.score,
-        passed: submission.passed,
-        passed_tests: submission.passedTests,
-        total_tests: submission.totalTests,
-        runtime_ms: submission.runtimeMs,
-        test_results: submission.testResults,
-        // Cột là TIMESTAMPTZ: chuỗi giờ địa phương (vd. "14:05 21/10/2026") làm lưu thất bại, nên chuẩn hóa về ISO
-        timestamp: /^\d{4}-\d{2}-\d{2}T/.test(submission.timestamp || "") ? submission.timestamp : new Date().toISOString(),
+      const { error } = await supabase.from("algorithm_problems").upsert({
+        id: problem.id,
+        title: problem.title,
+        level: problem.level,
+        grade_group: problem.gradeGroup,
+        topic: problem.topic,
+        difficulty: problem.difficulty,
+        tags: problem.tags || [],
+        points: Math.round(Number(problem.points) || 10),
+        time_limit: problem.timeLimit || "1.0s",
+        memory_limit: problem.memoryLimit || "128MB",
+        source: problem.source || "PyEdu Olympiad",
+        problem_statement: problem.problemStatement,
+        input_format: problem.inputFormat || "",
+        output_format: problem.outputFormat || "",
+        constraints: problem.constraints || "",
+        sample_cases: problem.sampleCases || [],
+        starter_code: problem.starterCode || "",
+        hints: problem.hints || [],
+        solution_explanation: problem.solutionExplanation || "",
+        test_cases: problem.testCases || [],
       }, { onConflict: "id" });
+
+      if (error) {
+        console.warn("Supabase upsertAlgorithmProblem failed:", error.code, error.message);
+        return false;
+      }
+      return true;
+    } catch (e) {
+      console.warn("Supabase upsertAlgorithmProblem error:", e);
+      return false;
+    }
+  }
+
+  public static async saveAlgorithmSubmission(
+    userId: string,
+    submission: AlgorithmSubmission,
+    fallbackProblem?: AlgorithmProblem
+  ): Promise<boolean> {
+    const supabase = getSupabase();
+    if (!supabase) return false;
+
+    const safeInt = (val: unknown) => {
+      const n = Number(val);
+      return Number.isFinite(n) ? Math.round(n) : 0;
+    };
+
+    const row = {
+      id: submission.id || `algo-sub-${Date.now()}`,
+      user_id: userId,
+      problem_id: submission.problemId,
+      problem_title: submission.problemTitle,
+      level: submission.level,
+      code: submission.code,
+      score: safeInt(submission.score),
+      passed: Boolean(submission.passed),
+      passed_tests: safeInt(submission.passedTests),
+      total_tests: safeInt(submission.totalTests),
+      runtime_ms: safeInt(submission.runtimeMs),
+      test_results: Array.isArray(submission.testResults) ? submission.testResults : [],
+      // Cột là TIMESTAMPTZ: chuỗi giờ địa phương (vd. "14:05 21/10/2026") làm lưu thất bại, nên chuẩn hóa về ISO
+      timestamp: /^\d{4}-\d{2}-\d{2}T/.test(submission.timestamp || "") ? submission.timestamp : new Date().toISOString(),
+    };
+
+    try {
+      let { error } = await supabase.from("algorithm_submissions").upsert(row, { onConflict: "id" });
+
+      // Nếu đề bài chưa được đồng bộ vào bảng algorithm_problems (lỗi khóa ngoại 23503), tự động bổ sung rồi lưu lại bài nộp
+      if (
+        error &&
+        error.code === "23503" &&
+        fallbackProblem &&
+        (error.message || "").toLowerCase().includes("problem_id")
+      ) {
+        const syncedProblem = await this.upsertAlgorithmProblem(fallbackProblem);
+        if (syncedProblem) {
+          ({ error } = await supabase.from("algorithm_submissions").upsert(row, { onConflict: "id" }));
+        }
+      }
 
       if (error) {
         // Keep the database cause visible; FK/schema errors are not connectivity errors.
